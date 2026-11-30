@@ -37,15 +37,8 @@ const pad = n => String(n).padStart(2, '0');
 const numeroVenda = ms => { const d = new Date(ms); return `${String(d.getFullYear()).slice(2)}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`; };
 // Login por usuário: o Firebase exige e-mail, então "loja" vira "loja@durmabem.com" por baixo.
 const DOMINIO_LOGIN = 'durmabem.com';
-// Usuários cadastrados com outro e-mail no Firebase (apelido → e-mail)
-const USUARIOS_ESPECIAIS = { lucas: 'lucasherculiani@gmail.com' };
-const usuarioParaEmail = u => { u = norm(u).trim().replace(/\s+/g, ''); return u.includes('@') ? u : (USUARIOS_ESPECIAIS[u] || `${u}@${DOMINIO_LOGIN}`); };
-const emailParaUsuario = e => {
-  e = String(e || '');
-  const apelido = Object.keys(USUARIOS_ESPECIAIS).find(k => USUARIOS_ESPECIAIS[k] === e);
-  if (apelido) return apelido;
-  return e.endsWith('@' + DOMINIO_LOGIN) ? e.slice(0, -DOMINIO_LOGIN.length - 1) : e;
-};
+const usuarioParaEmail = u => { u = norm(u).trim().replace(/\s+/g, ''); return u.includes('@') ? u : `${u}@${DOMINIO_LOGIN}`; };
+const emailParaUsuario = e => { e = String(e || ''); return e.endsWith('@' + DOMINIO_LOGIN) ? e.slice(0, -DOMINIO_LOGIN.length - 1) : e; };
 const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 const ICON = {
@@ -70,18 +63,99 @@ const ICON = {
 const ico = n => `<svg viewBox="0 0 24 24">${ICON[n]}</svg>`;
 
 /* ---------------- Cadastros fixos ---------------- */
-const CATEGORIAS = [
+const CATEGORIAS = [ // ordem da listagem
   { id: 'colchao', nome: 'Colchão' },
-  { id: 'colchonete', nome: 'Colchonete' },
   { id: 'box', nome: 'Box' },
-  { id: 'box_bau', nome: 'Box Baú' },
+  { id: 'colchonete', nome: 'Colchonete' },
   { id: 'travesseiro', nome: 'Travesseiro' },
-  { id: 'roupa_cama', nome: 'Roupa de cama' },
   { id: 'protetor_imp', nome: 'Protetor impermeável' },
-  { id: 'protetor_trav', nome: 'Protetor de travesseiro' }
+  { id: 'capa_colchao', nome: 'Capa para colchão' },
+  { id: 'saia_box', nome: 'Saia box' },
+  { id: 'roupa_cama', nome: 'Roupa de cama' },
+  { id: 'protetor_trav', nome: 'Protetor de travesseiro' },
+  { id: 'encosto', nome: 'Encosto' }
 ];
-const catNome = id => (CATEGORIAS.find(c => c.id === id) || {}).nome || '—';
-const MEDIDAS = ['Solteiro 88x188', 'Solteiro King 96x203', 'Viúva 128x188', 'Casal 138x188', 'Queen 158x198', 'King 193x203', 'Berço 60x130', '50x70', '50x90', 'Padrão'];
+const catDe = p => (p.categoria === 'box_bau' ? 'box' : p.categoria); // compatibilidade com cadastros antigos
+const catNome = id => (CATEGORIAS.find(c => c.id === (id === 'box_bau' ? 'box' : id)) || {}).nome || 'Outros';
+// Medidas padrão (travesseiros e protetor de travesseiro não têm medida)
+const MEDIDAS = [
+  { nome: 'Solteiro menor', dim: '0,78x1,88', so: ['colchao', 'box'] },
+  { nome: 'Solteiro', dim: '0,88x1,88' },
+  { nome: 'Solteiro especial', dim: '1,10x2,00' },
+  { nome: 'Casal', dim: '1,38x1,88' },
+  { nome: 'Queen', dim: '1,58x1,98' },
+  { nome: 'King', dim: '1,93x2,03' }
+];
+const medLabel = m => `${m.nome} ${m.dim}`;
+const SEM_MEDIDA = ['travesseiro', 'protetor_trav'];
+const medidasDa = cat => SEM_MEDIDA.includes(cat) ? [] : MEDIDAS.filter(m => !m.so || m.so.includes(cat));
+function medidaRank(txt) {
+  const t = norm(txt).trim();
+  if (!t) return 50;
+  const ordem = [['solteiro menor', 0], ['solteiro especial', 2], ['solteiro', 1], ['casal', 3], ['queen', 4], ['king', 5]];
+  const achou = ordem.find(([k]) => t.startsWith(k)) || ordem.find(([k]) => t.includes(k));
+  return achou ? achou[1] : 40;
+}
+const descProd = x => [x.nome, x.medida, x.cor].filter(Boolean).join(' · ');
+// Ordem dos itens no pedido: colchão, colchonete, box, travesseiro e depois os extras
+const rankPedido = cat => ({ colchao: 0, colchonete: 1, box: 2, box_bau: 2, travesseiro: 3 }[cat] ?? 4);
+const ordenarItens = itens => itens.map((it, i) => [it, i])
+  .sort((a, b) => rankPedido(a[0].categoria) - rankPedido(b[0].categoria) || a[1] - b[1]).map(x => x[0]);
+
+/* Ordenação das listas de produtos (clique no título da coluna) */
+let ordemProd = (() => { try { return JSON.parse(localStorage.getItem('db_ordem')) || { campo: 'nome', dir: 1 }; } catch { return { campo: 'nome', dir: 1 }; } })();
+function compararProdutos(a, b) {
+  const d = ordemProd.dir, txt = (x, y) => String(x || '').localeCompare(String(y || ''), 'pt-BR');
+  const base = txt(a.nome, b.nome) || medidaRank(a.medida) - medidaRank(b.medida) || txt(a.cor, b.cor);
+  switch (ordemProd.campo) {
+    case 'medida': return d * (medidaRank(a.medida) - medidaRank(b.medida)) || base;
+    case 'cor': return d * txt(a.cor, b.cor) || base;
+    case 'preco': return d * ((Number(a.preco) || 0) - (Number(b.preco) || 0)) || base;
+    case 'estoque': return d * ((Number(a.estoque) || 0) - (Number(b.estoque) || 0)) || base;
+    default: return d * txt(a.nome, b.nome) || medidaRank(a.medida) - medidaRank(b.medida) || txt(a.cor, b.cor);
+  }
+}
+const thSort = (campo, rotulo, cls = '') => `<th class="sort ${cls} ${ordemProd.campo === campo ? 'on' : ''}" data-sort="${campo}">${rotulo} ${ordemProd.campo === campo ? (ordemProd.dir > 0 ? '▲' : '▼') : ''}</th>`;
+function ligarOrdenacao(el, refazer) {
+  $$('th[data-sort]', el).forEach(th => th.onclick = () => {
+    const c = th.dataset.sort;
+    ordemProd = { campo: c, dir: ordemProd.campo === c ? -ordemProd.dir : 1 };
+    localStorage.setItem('db_ordem', JSON.stringify(ordemProd));
+    refazer();
+  });
+}
+/* Agrupa produtos por tipo, na ordem de CATEGORIAS */
+function agruparProdutos(prods) {
+  const gs = CATEGORIAS.map(c => ({ id: c.id, nome: c.nome, itens: [] }));
+  const outros = { id: 'outros', nome: 'Outros', itens: [] };
+  prods.forEach(p => (gs.find(g => g.id === catDe(p)) || outros).itens.push(p));
+  return [...gs, outros].filter(g => g.itens.length).map(g => ({ ...g, itens: g.itens.sort(compararProdutos) }));
+}
+const abertos = {
+  get: k => { try { return new Set(JSON.parse(localStorage.getItem('db_abertos_' + k)) || []); } catch { return new Set(); } },
+  set: (k, st) => localStorage.setItem('db_abertos_' + k, JSON.stringify([...st]))
+};
+function htmlGrupos(chave, prods, buscando, cabecalho, linha) {
+  const ab = abertos.get(chave);
+  const gs = agruparProdutos(prods);
+  if (!gs.length) return '';
+  return gs.map(g => {
+    const open = buscando || ab.has(g.id);
+    const pecas = g.itens.reduce((t, p) => t + Math.max(0, Number(p.estoque) || 0), 0);
+    return `<div class="grp ${open ? 'open' : ''}">
+      <button class="grp-h" data-g="${g.id}"><span class="chev">›</span><b>${g.nome}</b><span class="tag">${g.itens.length} ${g.itens.length === 1 ? 'produto' : 'produtos'}</span><span class="sp"></span><span class="small muted hide-sm">${pecas} un em estoque</span></button>
+      ${open ? `<div class="grp-b tbl-wrap"><table class="tbl ptbl ptbl-${chave}"><thead><tr>${cabecalho}</tr></thead><tbody>${g.itens.map(linha).join('')}</tbody></table></div>` : ''}
+    </div>`;
+  }).join('');
+}
+function ligarGrupos(el, chave, refazer) {
+  $$('.grp-h', el).forEach(b => b.onclick = () => {
+    const ab = abertos.get(chave);
+    ab.has(b.dataset.g) ? ab.delete(b.dataset.g) : ab.add(b.dataset.g);
+    abertos.set(chave, ab); refazer();
+  });
+}
+const todosGrupos = () => new Set(CATEGORIAS.map(c => c.id).concat('outros'));
 const PAGAMENTOS = ['Pix', 'Dinheiro', 'Cartão de débito', 'Cartão de crédito', 'Crediário / Carnê', 'Boleto', 'Transferência'];
 const PARCELAVEL = ['Cartão de crédito', 'Crediário / Carnê', 'Boleto'];
 
@@ -96,6 +170,7 @@ const Store = {
   fs: null,
   data: { produtos: {}, clientes: {}, vendas: {}, movimentos: {}, config: {} },
   pending: {},
+  loaded: {},
   unsubs: []
 };
 const LS_KEY = 'durmabem_db_v1';
@@ -151,6 +226,8 @@ function fbListen() {
     snap.forEach(d => { m[d.id] = { id: d.id, ...d.data() }; });
     Store.data[col] = m;
     Store.pending[col] = snap.metadata.hasPendingWrites;
+    if (!snap.metadata.fromCache) Store.loaded[col] = true;
+    aplicarCarga();
     agendarRender();
   };
   const erro = e => { console.error(e); toast('Sem permissão para ler os dados. Verifique as regras do Firestore.', 'erro'); };
@@ -304,7 +381,7 @@ const novaVendaDraft = () => ({
 });
 let venda = (() => { try { return JSON.parse(localStorage.getItem('db_rascunho')) || novaVendaDraft(); } catch { return novaVendaDraft(); } })();
 const salvarRascunho = () => localStorage.setItem('db_rascunho', JSON.stringify(venda));
-let pdvCat = 'todos', pdvBusca = '';
+let pdvBusca = '';
 
 function calcTotais(v) {
   const subtotal = Math.round(v.itens.reduce((s, i) => s + i.qtd * i.preco, 0) * 100) / 100;
@@ -320,9 +397,9 @@ function pgVenda(el) {
   el.innerHTML = `
   <div class="pdv">
     <section class="card">
-      <div class="row"><div class="search">${ico('search')}<input class="in" id="pdvBusca" placeholder="Buscar produto, medida ou marca…" value="${esc(pdvBusca)}"></div></div>
-      <div class="chips" id="pdvCats"></div>
-      <div class="prod-grid" id="pdvGrid"></div>
+      <div class="row"><div class="search">${ico('search')}<input class="in" id="pdvBusca" placeholder="Buscar produto, medida, cor ou marca…" value="${esc(pdvBusca)}"></div>
+        <button class="btn sm" id="pdvAbrir">Abrir todos</button><button class="btn sm" id="pdvFechar">Fechar todos</button></div>
+      <div id="pdvGrid" style="margin-top:12px"></div>
     </section>
     <aside class="card pdv-pedido">
       <h3>Cliente</h3>
@@ -360,6 +437,8 @@ function pgVenda(el) {
   </div>`;
 
   $('#pdvBusca').oninput = e => { pdvBusca = e.target.value; renderGrid(); };
+  $('#pdvAbrir').onclick = () => { abertos.set('pdv', todosGrupos()); renderGrid(); };
+  $('#pdvFechar').onclick = () => { abertos.set('pdv', new Set()); renderGrid(); };
   const up = () => { salvarRascunho(); renderTotais(); };
   $('#vDesc').oninput = e => { venda.desconto = parseMoney(e.target.value); up(); };
   $('#vFrete').oninput = e => { venda.frete = parseMoney(e.target.value); up(); };
@@ -395,39 +474,30 @@ function renderParcelas() {
 }
 function refreshVenda() {
   if (!$('#pdvGrid')) return;
-  renderCats(); renderGrid(); renderCliente(); renderItens(); renderTotais();
-}
-function renderCats() {
-  const ativos = list('produtos').filter(p => p.ativo !== false);
-  const usadas = CATEGORIAS.filter(c => ativos.some(p => p.categoria === c.id));
-  $('#pdvCats').innerHTML = [{ id: 'todos', nome: 'Todos' }, ...usadas]
-    .map(c => `<button class="chip ${pdvCat === c.id ? 'on' : ''}" data-c="${c.id}">${c.nome}</button>`).join('');
-  $$('#pdvCats .chip').forEach(b => b.onclick = () => { pdvCat = b.dataset.c; renderCats(); renderGrid(); });
+  renderGrid(); renderCliente(); renderItens(); renderTotais();
 }
 const stockTag = p => {
   const e = Number(p.estoque) || 0, min = Number(p.estoqueMin) || 0;
   const cls = e <= 0 ? 'zero' : e <= min ? 'low' : 'ok';
   return `<span class="tag ${cls}">${e} un</span>`;
 };
-function filtraProdutos(cat, busca) {
+function filtraProdutos(busca) {
   const q = norm(busca);
-  return list('produtos')
-    .filter(p => (cat === 'todos' || p.categoria === cat) && (!q || norm(`${p.nome} ${p.medida} ${p.marca} ${catNome(p.categoria)}`).includes(q)))
-    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  return list('produtos').filter(p => !q || norm(`${p.nome} ${p.medida} ${p.cor} ${p.marca} ${catNome(p.categoria)}`).includes(q));
 }
 function renderGrid() {
-  const prods = filtraProdutos(pdvCat, pdvBusca).filter(p => p.ativo !== false);
-  $('#pdvGrid').innerHTML = prods.length ? prods.map(p => `
-    <button class="prod" data-add="${p.id}">
-      <span class="cat">${catNome(p.categoria)}</span>
-      <b>${esc(p.nome)}</b>
-      <span class="med">${esc([p.medida, p.marca].filter(Boolean).join(' · '))}</span>
-      <div class="prod-foot"><span class="preco">${brl(p.preco)}</span>${stockTag(p)}</div>
-    </button>`).join('')
-    : `<div class="empty" style="grid-column:1/-1">Nenhum produto encontrado.<br><a href="#estoque">Cadastrar produtos no Estoque</a>
-       ${!list('produtos').length ? `<br><br><button class="btn primary" id="pdvSeed">${ico('plus')} Criar produtos de exemplo para testar</button>` : ''}</div>`;
-  $$('#pdvGrid [data-add]').forEach(b => b.onclick = () => addItem(b.dataset.add));
-  const sd = $('#pdvSeed'); if (sd) sd.onclick = () => { seedProdutos(); toast('Produtos de exemplo criados.', 'ok'); };
+  const prods = filtraProdutos(pdvBusca).filter(p => p.ativo !== false);
+  const cab = thSort('nome', 'Produto') + thSort('medida', 'Medida') + thSort('cor', 'Cor') + thSort('preco', 'Preço', 'num') + thSort('estoque', 'Estoque', 'num') + '<th></th>';
+  const linha = p => `<tr class="click" data-add="${p.id}">
+      <td class="b">${esc(p.nome)}${p.marca ? `<br><span class="small muted">${esc(p.marca)}</span>` : ''}</td>
+      <td class="small">${esc(p.medida || '—')}</td><td class="small">${esc(p.cor || '—')}</td>
+      <td class="num b" style="color:var(--roxo)">${brl(p.preco)}</td><td class="num">${stockTag(p)}</td>
+      <td class="num"><span class="add-ic" title="Adicionar ao pedido">+</span></td></tr>`;
+  const html = htmlGrupos('pdv', prods, !!pdvBusca.trim(), cab, linha);
+  $('#pdvGrid').innerHTML = html || `<div class="empty">Nenhum produto encontrado.<br><a href="#estoque">Cadastrar produtos no Estoque</a></div>`;
+  $$('#pdvGrid [data-add]').forEach(r => r.onclick = () => addItem(r.dataset.add));
+  ligarGrupos($('#pdvGrid'), 'pdv', renderGrid);
+  ligarOrdenacao($('#pdvGrid'), renderGrid);
 }
 function addItem(pid) {
   const p = Store.data.produtos[pid];
@@ -436,15 +506,17 @@ function addItem(pid) {
   const qtdNova = (it ? it.qtd : 0) + 1;
   if (qtdNova > (Number(p.estoque) || 0)) toast(`Atenção: estoque de "${p.nome}" é ${p.estoque || 0} un. Item adicionado mesmo assim (encomenda).`, 'aviso');
   if (it) it.qtd = qtdNova;
-  else venda.itens.push({ produtoId: pid, nome: p.nome, categoria: p.categoria, medida: p.medida || '', qtd: 1, preco: Number(p.preco) || 0 });
+  else venda.itens.push({ produtoId: pid, nome: p.nome, categoria: catDe(p), medida: p.medida || '', cor: p.cor || '', qtd: 1, preco: Number(p.preco) || 0 });
+  venda.itens = ordenarItens(venda.itens);
   salvarRascunho(); renderItens(); renderTotais();
 }
 function renderItens() {
   const box = $('#pdvItens');
   if (!venda.itens.length) { box.innerHTML = `<div class="empty small" style="padding:14px">Clique nos produtos para adicionar ao pedido.</div>`; return; }
+  venda.itens = ordenarItens(venda.itens);
   box.innerHTML = venda.itens.map((i, idx) => `
     <div class="item">
-      <div class="item-info"><b>${esc(i.nome)}</b><small>${esc([catNome(i.categoria), i.medida].filter(Boolean).join(' · '))}</small></div>
+      <div class="item-info"><b>${esc(i.nome)}</b><small>${esc([catNome(i.categoria), i.medida, i.cor].filter(Boolean).join(' · '))}</small></div>
       <button class="x" data-rm="${idx}" title="Remover">${ico('x')}</button>
       <div class="item-ctrl">
         <div class="qty"><button data-q="-1" data-i="${idx}">−</button><input data-qi="${idx}" value="${i.qtd}" inputmode="numeric"><button data-q="1" data-i="${idx}">+</button></div>
@@ -520,7 +592,7 @@ function finalizarVenda() {
   const doc = {
     numero: numeroVenda(agora), criadoEm: agora,
     cliente: { id: cli.id, nome: cli.nome, telefone: cli.telefone || '', cpf: cli.cpf || '', endereco: cli.endereco || '', bairro: cli.bairro || '', cidade: cli.cidade || '' },
-    itens: venda.itens.map(i => ({ ...i })),
+    itens: ordenarItens(venda.itens).map(i => ({ ...i })),
     subtotal: t.subtotal, desconto: t.descontoValor, frete: venda.frete || 0, total: t.total,
     pagamento: venda.pagamento, parcelas: PARCELAVEL.includes(venda.pagamento) ? venda.parcelas : 1,
     entrega: { tipo: venda.entregaTipo, data: venda.entregaTipo === 'entrega' ? venda.entregaData : '', endereco: venda.entregaTipo === 'entrega' ? venda.entregaEndereco : '' },
@@ -532,7 +604,7 @@ function finalizarVenda() {
   doc.itens.forEach(i => {
     if (!Store.data.produtos[i.produtoId]) return;
     inc('produtos', i.produtoId, 'estoque', -i.qtd);
-    save('movimentos', { produtoId: i.produtoId, produtoNome: `${i.nome}${i.medida ? ' · ' + i.medida : ''}`, tipo: 'venda', qtd: -i.qtd, obs: `Venda ${doc.numero} · ${cli.nome}`, vendaId: id });
+    save('movimentos', { produtoId: i.produtoId, produtoNome: descProd(i), tipo: 'venda', qtd: -i.qtd, obs: `Venda ${doc.numero} · ${cli.nome}`, vendaId: id });
   });
   if (venda.vendedor) localStorage.setItem('db_vendedor', venda.vendedor);
   venda = novaVendaDraft(); salvarRascunho();
@@ -611,7 +683,7 @@ function gerarPDF(v) {
   doc.autoTable({
     startY: y, margin: { left: M, right: M },
     head: [['Produto', 'Medida', 'Qtd', 'Valor unit.', 'Total']],
-    body: v.itens.map(i => [`${i.nome}\n${catNome(i.categoria)}`, i.medida || '—', i.qtd, brl(i.preco), brl(i.qtd * i.preco)]),
+    body: ordenarItens(v.itens).map(i => [`${i.nome}\n${[catNome(i.categoria), i.cor].filter(Boolean).join(' · ')}`, i.medida || '—', i.qtd, brl(i.preco), brl(i.qtd * i.preco)]),
     theme: 'plain',
     styles: { font: 'helvetica', fontSize: 9.5, cellPadding: { top: 3, bottom: 3, left: 3, right: 3 }, textColor: [31, 26, 46], lineColor: [227, 223, 238], lineWidth: { bottom: 0.2 } },
     headStyles: { fillColor: AZUL, textColor: 255, fontStyle: 'bold', fontSize: 9 },
@@ -701,7 +773,7 @@ function textoWhats(v) {
   L.push(`Data: ${fmtDateTime(v.criadoEm)}`);
   L.push('');
   L.push('*Itens:*');
-  v.itens.forEach(i => L.push(`• ${i.qtd}x ${i.nome}${i.medida ? ' (' + i.medida + ')' : ''}: ${brl(i.qtd * i.preco)}`));
+  ordenarItens(v.itens).forEach(i => { const ex = [i.medida, i.cor].filter(Boolean).join(', '); L.push(`• ${i.qtd}x ${i.nome}${ex ? ' (' + ex + ')' : ''}: ${brl(i.qtd * i.preco)}`); });
   L.push('');
   L.push(`Subtotal: ${brl(v.subtotal)}`);
   if (v.desconto) L.push(`Desconto: - ${brl(v.desconto)}`);
@@ -868,7 +940,7 @@ function modalVenda(id) {
     <div class="row" style="justify-content:space-between;margin-bottom:12px"><span class="muted">${fmtDateTime(v.criadoEm)}${v.vendedor ? ' · ' + esc(v.vendedor) : ''}</span>${whatsTag(v)}</div>
     <div class="cli-box" style="margin-bottom:12px"><div class="avatar">${esc(v.cliente.nome[0] || '?').toUpperCase()}</div><div><b>${esc(v.cliente.nome)}</b><span class="small muted">${esc(fmtPhone(v.cliente.telefone))}</span></div></div>
     <table class="tbl"><thead><tr><th>Produto</th><th class="num">Qtd</th><th class="num">Unit.</th><th class="num">Total</th></tr></thead><tbody>
-      ${v.itens.map(i => `<tr><td>${esc(i.nome)}<br><span class="small muted">${esc([catNome(i.categoria), i.medida].filter(Boolean).join(' · '))}</span></td><td class="num">${i.qtd}</td><td class="num">${brl(i.preco)}</td><td class="num b">${brl(i.qtd * i.preco)}</td></tr>`).join('')}
+      ${ordenarItens(v.itens).map(i => `<tr><td>${esc(i.nome)}<br><span class="small muted">${esc([catNome(i.categoria), i.medida, i.cor].filter(Boolean).join(' · '))}</span></td><td class="num">${i.qtd}</td><td class="num">${brl(i.preco)}</td><td class="num b">${brl(i.qtd * i.preco)}</td></tr>`).join('')}
     </tbody></table>
     <div class="totais">
       <div><span>Subtotal</span><span>${brl(v.subtotal)}</span></div>
@@ -896,7 +968,7 @@ function modalVenda(id) {
     v.itens.forEach(i => {
       if (!Store.data.produtos[i.produtoId]) return;
       inc('produtos', i.produtoId, 'estoque', i.qtd);
-      save('movimentos', { produtoId: i.produtoId, produtoNome: `${i.nome}${i.medida ? ' · ' + i.medida : ''}`, tipo: 'cancelamento', qtd: i.qtd, obs: `Cancelamento da venda ${v.numero}`, vendaId: id });
+      save('movimentos', { produtoId: i.produtoId, produtoNome: descProd(i), tipo: 'cancelamento', qtd: i.qtd, obs: `Cancelamento da venda ${v.numero}`, vendaId: id });
     });
     closeModal(); toast('Venda cancelada e estoque devolvido.', 'ok');
   };
@@ -905,18 +977,18 @@ function modalVenda(id) {
 /* =========================================================
    TELA: ESTOQUE
    ========================================================= */
-let fEst = { busca: '', cat: 'todos', baixo: false };
+let fEst = { busca: '', baixo: false };
 function pgEstoque(el) {
   el.innerHTML = `
     <div class="kpis" id="eKpis"></div>
     <div class="card">
       <div class="row">
-        <div class="search">${ico('search')}<input class="in" id="eBusca" placeholder="Buscar produto, medida ou marca" value="${esc(fEst.busca)}"></div>
+        <div class="search">${ico('search')}<input class="in" id="eBusca" placeholder="Buscar produto, medida, cor ou marca" value="${esc(fEst.busca)}"></div>
+        <button class="btn sm" id="eAbrir">Abrir todos</button><button class="btn sm" id="eFechar">Fechar todos</button>
         <label class="row small" style="gap:6px"><input type="checkbox" id="eBaixo" ${fEst.baixo ? 'checked' : ''}> Só estoque baixo</label>
         <button class="btn primary" id="eNovo">${ico('plus')} Novo produto</button>
       </div>
-      <div class="chips" id="eCats"></div>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Produto</th><th class="hide-sm">Categoria</th><th class="num">Preço</th><th class="num">Estoque</th><th class="right">Atualizar estoque</th></tr></thead><tbody id="eLista"></tbody></table></div>
+      <div id="eLista" style="margin-top:12px"></div>
     </div>
     <div class="card" style="margin-top:16px"><h3>Últimas movimentações</h3>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Data</th><th>Produto</th><th>Tipo</th><th class="num">Qtd</th><th class="hide-sm">Observação</th></tr></thead><tbody id="eMov"></tbody></table></div>
@@ -924,6 +996,8 @@ function pgEstoque(el) {
   $('#eBusca').oninput = e => { fEst.busca = e.target.value; refreshEstoque(); };
   $('#eBaixo').onchange = e => { fEst.baixo = e.target.checked; refreshEstoque(); };
   $('#eNovo').onclick = () => modalProduto(null);
+  $('#eAbrir').onclick = () => { abertos.set('est', todosGrupos()); refreshEstoque(); };
+  $('#eFechar').onclick = () => { abertos.set('est', new Set()); refreshEstoque(); };
   refreshEstoque();
 }
 function refreshEstoque() {
@@ -935,25 +1009,26 @@ function refreshEstoque() {
     <div class="kpi"><small>Peças em estoque</small><b>${todos.reduce((s, p) => s + Math.max(0, Number(p.estoque) || 0), 0)}</b></div>
     <div class="kpi"><small>Valor em estoque (venda)</small><b>${brl(todos.reduce((s, p) => s + Math.max(0, Number(p.estoque) || 0) * (Number(p.preco) || 0), 0))}</b></div>
     <div class="kpi"><small>Estoque baixo / zerado</small><b style="color:${baixos.length ? 'var(--laranja)' : 'var(--verde)'}">${baixos.length}</b></div>`;
-  $('#eCats').innerHTML = [{ id: 'todos', nome: 'Todos' }, ...CATEGORIAS].map(c => `<button class="chip ${fEst.cat === c.id ? 'on' : ''}" data-c="${c.id}">${c.nome}</button>`).join('');
-  $$('#eCats .chip').forEach(b => b.onclick = () => { fEst.cat = b.dataset.c; refreshEstoque(); });
-  let ps = filtraProdutos(fEst.cat, fEst.busca);
+  let ps = filtraProdutos(fEst.busca);
   if (fEst.baixo) ps = ps.filter(p => baixos.includes(p));
-  $('#eLista').innerHTML = ps.length ? ps.map(p => `
-    <tr>
-      <td><a href="javascript:void 0" data-edit="${p.id}" class="b" style="color:var(--roxo);text-decoration:none">${esc(p.nome)}</a>${p.ativo === false ? ' <span class="tag">inativo</span>' : ''}<br><span class="small muted">${esc([p.medida, p.marca].filter(Boolean).join(' · '))}</span></td>
-      <td class="hide-sm">${catNome(p.categoria)}</td>
-      <td class="num">${brl(p.preco)}</td>
+  const cab = thSort('nome', 'Produto') + thSort('medida', 'Medida') + thSort('cor', 'Cor') + thSort('preco', 'Preço', 'num') + thSort('estoque', 'Estoque', 'num') + '<th class="right">Atualizar estoque</th>';
+  const linha = p => `<tr>
+      <td><a href="javascript:void 0" data-edit="${p.id}" class="b" style="color:var(--roxo);text-decoration:none">${esc(p.nome)}</a>${p.ativo === false ? ' <span class="tag">inativo</span>' : ''}${p.marca ? `<br><span class="small muted">${esc(p.marca)}</span>` : ''}</td>
+      <td class="small">${esc(p.medida || '—')}</td><td class="small">${esc(p.cor || '—')}</td>
+      <td class="num">${p.preco ? brl(p.preco) : '<span class="tag low">sem preço</span>'}</td>
       <td class="num">${stockTag(p)}</td>
       <td class="right" style="white-space:nowrap">
         <button class="btn sm icon" data-mv="-1" data-id="${p.id}" title="Tirar 1">−</button>
         <button class="btn sm icon" data-mv="1" data-id="${p.id}" title="Somar 1">+</button>
         <button class="btn sm" data-upd="${p.id}">Atualizar</button>
-      </td>
-    </tr>`).join('') : `<tr><td colspan="5" class="empty">Nenhum produto. ${!todos.length ? 'Clique em “Novo produto” ou carregue exemplos em Configurações.' : ''}</td></tr>`;
-  $$('#eLista [data-edit]').forEach(a => a.onclick = () => modalProduto(a.dataset.edit));
-  $$('#eLista [data-upd]').forEach(b => b.onclick = () => modalMovimento(b.dataset.upd));
-  $$('#eLista [data-mv]').forEach(b => b.onclick = () => movimentar(b.dataset.id, +b.dataset.mv, b.dataset.mv > 0 ? 'entrada' : 'saida', 'Ajuste rápido'));
+      </td></tr>`;
+  const el = $('#eLista');
+  el.innerHTML = htmlGrupos('est', ps, !!fEst.busca.trim() || fEst.baixo, cab, linha) || `<div class="empty">Nenhum produto encontrado.</div>`;
+  $$('[data-edit]', el).forEach(a => a.onclick = () => modalProduto(a.dataset.edit));
+  $$('[data-upd]', el).forEach(b => b.onclick = () => modalMovimento(b.dataset.upd));
+  $$('[data-mv]', el).forEach(b => b.onclick = () => movimentar(b.dataset.id, +b.dataset.mv, b.dataset.mv > 0 ? 'entrada' : 'saida', 'Ajuste rápido'));
+  ligarGrupos(el, 'est', refreshEstoque);
+  ligarOrdenacao(el, refreshEstoque);
 
   const TIPOS = { venda: ['Venda', 'blue'], cancelamento: ['Cancelamento', 'yellow'], entrada: ['Entrada', 'ok'], saida: ['Saída', 'zero'], ajuste: ['Ajuste', ''], inicial: ['Cadastro', ''] };
   const movs = list('movimentos').sort((a, b) => b.criadoEm - a.criadoEm).slice(0, 40);
@@ -966,13 +1041,13 @@ function movimentar(pid, qtd, tipo, obs) {
   const p = Store.data.produtos[pid];
   if (!p || !qtd) return;
   inc('produtos', pid, 'estoque', qtd);
-  save('movimentos', { produtoId: pid, produtoNome: `${p.nome}${p.medida ? ' · ' + p.medida : ''}`, tipo, qtd, obs: obs || '' });
+  save('movimentos', { produtoId: pid, produtoNome: descProd(p), tipo, qtd, obs: obs || '' });
 }
 function modalMovimento(pid) {
   const p = Store.data.produtos[pid];
   let tipo = 'entrada';
   const m = openModal(`${mHead('Atualizar estoque')}<div class="m-body">
-    <p><b>${esc(p.nome)}</b> <span class="muted">${esc(p.medida || '')}</span></p>
+    <p><b>${esc(p.nome)}</b> <span class="muted">${esc([p.medida, p.cor].filter(Boolean).join(' · '))}</span></p>
     <p class="small muted" style="margin-bottom:12px">Estoque atual: <b>${p.estoque || 0} un</b></p>
     <div class="seg" id="mvTipo" style="margin-bottom:12px"><button data-t="entrada" class="on">Entrada (+)</button><button data-t="saida">Saída (−)</button><button data-t="ajuste">Contagem (=)</button></div>
     <div class="grid2">
@@ -999,7 +1074,7 @@ function modalMovimento(pid) {
   };
 }
 function modalProduto(id) {
-  const p = id ? Store.data.produtos[id] : { categoria: fEst.cat !== 'todos' ? fEst.cat : 'colchao', ativo: true, estoque: 0, estoqueMin: 1 };
+  const p = id ? { ...Store.data.produtos[id], categoria: catDe(Store.data.produtos[id]) } : { categoria: 'colchao', ativo: true, estoque: 0, estoqueMin: 1 };
   const m = openModal(`${mHead(id ? 'Editar produto' : 'Novo produto')}<div class="m-body">
     <div class="grid2">
       <label class="f">Categoria<select class="in" id="pCat">${CATEGORIAS.map(c => `<option value="${c.id}" ${c.id === p.categoria ? 'selected' : ''}>${c.nome}</option>`).join('')}</select></label>
@@ -1007,24 +1082,31 @@ function modalProduto(id) {
     </div>
     <label class="f" style="margin-top:10px">Nome do produto<input class="in" id="pNome" value="${esc(p.nome || '')}" placeholder="Ex.: Colchão Molas Ensacadas Pillow Top" autofocus></label>
     <div class="grid2" style="margin-top:10px">
-      <label class="f">Medida / tamanho<input class="in" id="pMed" list="medidas" value="${esc(p.medida || '')}" placeholder="Ex.: Casal 138x188"></label>
-      <label class="f">Preço de venda (R$)<input class="in" id="pPreco" inputmode="decimal" value="${p.preco ? money(p.preco) : ''}" placeholder="0,00"></label>
+      <label class="f" id="wrapMed">Medida<select class="in" id="pMed"></select></label>
+      <label class="f">Cor (opcional)<input class="in" id="pCor" value="${esc(p.cor || '')}" placeholder="Ex.: branco"></label>
     </div>
+    <label class="f" style="margin-top:10px">Preço de venda (R$)<input class="in" id="pPreco" inputmode="decimal" value="${p.preco ? money(p.preco) : ''}" placeholder="0,00"></label>
     <div class="grid3" style="margin-top:10px">
       <label class="f">Custo (opcional)<input class="in" id="pCusto" inputmode="decimal" value="${p.custo ? money(p.custo) : ''}" placeholder="0,00"></label>
       ${!id ? `<label class="f">Estoque inicial<input class="in" id="pEst" type="number" min="0" value="0"></label>` : `<label class="f">Estoque atual<input class="in" value="${p.estoque || 0}" disabled title="Use o botão Atualizar na lista"></label>`}
       <label class="f">Avisar quando ≤<input class="in" id="pMin" type="number" min="0" value="${p.estoqueMin ?? 1}"></label>
     </div>
     <label class="row small" style="margin-top:12px;gap:6px"><input type="checkbox" id="pAtivo" ${p.ativo !== false ? 'checked' : ''}> Produto ativo (aparece na tela de venda)</label>
-    <datalist id="medidas">${MEDIDAS.map(x => `<option value="${x}">`).join('')}</datalist>
   </div><div class="m-foot">
     ${id ? `<button class="btn danger" id="pDel" style="margin-right:auto">${ico('trash')} Excluir</button>` : ''}
     <button class="btn" data-close>Cancelar</button><button class="btn primary" id="pOk">Salvar</button></div>`);
+  const preencherMedidas = () => {
+    const cat = $('#pCat', m).value, ops = medidasDa(cat).map(medLabel), atual = $('#pMed', m).value || p.medida || '';
+    if (atual && !ops.includes(atual) && !SEM_MEDIDA.includes(cat)) ops.push(atual);
+    $('#wrapMed', m).classList.toggle('hidden', SEM_MEDIDA.includes(cat));
+    $('#pMed', m).innerHTML = `<option value="">— sem medida —</option>` + ops.map(o => `<option ${o === atual ? 'selected' : ''}>${esc(o)}</option>`).join('');
+  };
+  $('#pCat', m).onchange = preencherMedidas; preencherMedidas();
   $('#pOk', m).onclick = () => {
     const nome = $('#pNome', m).value.trim();
     if (!nome) return toast('Informe o nome do produto.', 'erro');
     const doc = {
-      id: id || undefined, nome, categoria: $('#pCat', m).value, marca: $('#pMarca', m).value.trim(), medida: $('#pMed', m).value.trim(),
+      id: id || undefined, nome, categoria: $('#pCat', m).value, marca: $('#pMarca', m).value.trim(), medida: SEM_MEDIDA.includes($('#pCat', m).value) ? '' : $('#pMed', m).value, cor: $('#pCor', m).value.trim(),
       preco: parseMoney($('#pPreco', m).value), custo: parseMoney($('#pCusto', m).value), estoqueMin: parseInt($('#pMin', m).value) || 0, ativo: $('#pAtivo', m).checked
     };
     if (!id) doc.estoque = 0;
@@ -1193,19 +1275,65 @@ function pgConfig(el) {
 }
 function seedProdutos() {
   [
-    ['colchao', 'Colchão Molas Ensacadas Pillow Top', 'Casal 138x188', 'Ortobom', 1899, 4],
-    ['colchao', 'Colchão Espuma D33', 'Solteiro 88x188', 'Castor', 699, 6],
-    ['colchonete', 'Colchonete Dobrável D20', 'Solteiro 88x188', '', 149.9, 10],
-    ['box', 'Base Box Sintético Preto', 'Casal 138x188', '', 799, 3],
-    ['box_bau', 'Box Baú Pistão a Gás', 'Queen 158x198', '', 1599, 2],
-    ['travesseiro', 'Travesseiro Viscoelástico NASA', '50x70', '', 129.9, 15],
-    ['roupa_cama', 'Jogo de Lençol 200 fios 4 peças', 'Casal 138x188', '', 189.9, 8],
-    ['protetor_imp', 'Protetor de Colchão Impermeável', 'Casal 138x188', '', 99.9, 7],
-    ['protetor_trav', 'Protetor de Travesseiro Impermeável', '50x70', '', 34.9, 12]
+    ['colchao', 'Colchão Molas Ensacadas Pillow Top', 'Casal 1,38x1,88', 'Ortobom', 1899, 4],
+    ['colchao', 'Colchão Espuma D33', 'Solteiro 0,88x1,88', 'Castor', 699, 6],
+    ['colchonete', 'Colchonete Dobrável D20', 'Solteiro 0,88x1,88', '', 149.9, 10],
+    ['box', 'Base Box Sintético Preto', 'Casal 1,38x1,88', '', 799, 3],
+    ['box', 'Box Baú Pistão a Gás', 'Queen 1,58x1,98', '', 1599, 2],
+    ['travesseiro', 'Travesseiro Viscoelástico NASA', '', '', 129.9, 15],
+    ['roupa_cama', 'Jogo de Lençol 200 fios 4 peças', 'Casal 1,38x1,88', '', 189.9, 8],
+    ['protetor_imp', 'Protetor de Colchão Impermeável', 'Casal 1,38x1,88', '', 99.9, 7],
+    ['protetor_trav', 'Protetor de Travesseiro Impermeável', '', '', 34.9, 12]
   ].forEach(([categoria, nome, medida, marca, preco, est]) => {
     const id = save('produtos', { nome, categoria, medida, marca, preco, custo: 0, estoque: 0, estoqueMin: 2, ativo: true });
     movimentar(id, est, 'inicial', 'Estoque inicial (exemplo)');
   });
+}
+
+/* =========================================================
+   CARGA DOS PRODUTOS DA LOJA (lista de 30/11/2026)
+   Roda uma única vez. Usa códigos fixos, então nunca duplica
+   e nunca mexe em produto que já existe.
+   ========================================================= */
+const CARGA_ID = 'carga_2026_11_30';
+function itensCarga() {
+  const L = [], M = n => n ? medLabel(MEDIDAS.find(m => m.nome === n)) : '';
+  const add = (categoria, nome, medida, cor, qtd) => L.push({ categoria, nome, medida: M(medida), cor, qtd });
+  [['Solteiro', 10], ['Casal', 9], ['King', 4]].forEach(([m, q]) => add('saia_box', 'Saia Box', m, '', q));
+  add('protetor_trav', 'Protetor Impermeável de Travesseiro', '', '', 20);
+  [['Solteiro', ['Creme', 'Branco', 'Cinza']], ['Casal', ['Vermelho', 'Creme', 'Branco']], ['Queen', ['Creme', 'Azul', 'Branco']], ['King', ['Cinza', 'Salmão', 'Branco']]]
+    .forEach(([m, cores]) => cores.forEach(c => add('roupa_cama', 'Lençol Avulso 200 fios', m, c, 1)));
+  add('capa_colchao', 'Capa para Colchão', 'Solteiro', '', 20);
+  add('capa_colchao', 'Capa para Colchão', 'Casal', '', 21);
+  add('capa_colchao', 'Capa para Colchão', 'Queen', 'Bege', 2);
+  add('capa_colchao', 'Capa para Colchão', 'Queen', 'Azul', 3);
+  ['Solteiro especial', 'Solteiro', 'Casal', 'Queen', 'King'].forEach(m => add('protetor_imp', 'Protetor Impermeável de Colchão', m, '', 5));
+  [['Casal', ['Rosa', 'Bege', 'Cinza']], ['Queen', ['Marrom', 'Bege', 'Cinza']], ['King', ['Cinza', 'Marrom', 'Rosa']]]
+    .forEach(([m, cores]) => cores.forEach(c => add('roupa_cama', 'Roupa de Cama 400 fios', m, c, 1)));
+  [['Solteiro', 30], ['Casal', 20], ['Queen', 30], ['King', 10]].forEach(([m, q]) => add('roupa_cama', 'Jogo de Cama 200 fios', m, '', q));
+  ['Solteiro', 'Casal', 'Queen', 'King'].forEach(m => ['Verde', 'Azul', 'Bege'].forEach(c => add('roupa_cama', 'Jogo de Cama 150 fios', m, c, 1)));
+  [['Travesseiro Abraço (de corpo)', 4], ['Travesseiro Sonhos', 20], ['Travesseiro Toque de Pluma', 9], ['Travesseiro Firme', 9], ['Travesseiro Tradicional', 10]]
+    .forEach(([n, q]) => add('travesseiro', n, '', '', q));
+  return L;
+}
+const idCarga = x => 'c-' + norm(`${x.nome} ${x.medida.split(' ').filter(w => !/\d/.test(w)).join(' ')} ${x.cor}`).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+let cargaVerificada = false;
+function aplicarCarga() {
+  if (cargaVerificada) return;
+  // na nuvem, só decide depois de receber os dados do servidor (não do cache)
+  if (Store.mode === 'firebase' && !(Store.loaded.produtos && Store.loaded.config)) return;
+  cargaVerificada = true;
+  if ((Store.data.config.loja || {})[CARGA_ID]) return;
+  let n = 0;
+  itensCarga().forEach(x => {
+    const id = idCarga(x);
+    if (Store.data.produtos[id]) return;
+    save('produtos', { id, nome: x.nome, categoria: x.categoria, medida: x.medida, cor: x.cor, marca: '', preco: 0, custo: 0, estoque: x.qtd, estoqueMin: x.qtd >= 5 ? 2 : 0, ativo: true });
+    save('movimentos', { produtoId: id, produtoNome: descProd(x), tipo: 'inicial', qtd: x.qtd, obs: 'Cadastro inicial (lista de 30/11)' });
+    n++;
+  });
+  save('config', { id: 'loja', [CARGA_ID]: true });
+  if (n) toast(`${n} produtos da loja cadastrados. Falta preencher os preços no Estoque.`, 'ok');
 }
 
 /* =========================================================
@@ -1217,7 +1345,7 @@ function mostrarLogin() { $('#app').classList.add('hidden'); $('#login').classLi
 function boot() {
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
   const fc = window.FIREBASE_CONFIG || {};
-  if (!fc.apiKey) { Store.mode = 'local'; localLoad(); mostrarApp(); return; }
+  if (!fc.apiKey) { Store.mode = 'local'; localLoad(); aplicarCarga(); mostrarApp(); return; }
 
   Store.mode = 'firebase';
   firebase.initializeApp(fc);
