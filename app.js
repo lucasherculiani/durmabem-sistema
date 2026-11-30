@@ -35,6 +35,10 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const pad = n => String(n).padStart(2, '0');
 const numeroVenda = ms => { const d = new Date(ms); return `${String(d.getFullYear()).slice(2)}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`; };
+// Login por usuário: o Firebase exige e-mail, então "loja" vira "loja@durmabem.com" por baixo.
+const DOMINIO_LOGIN = 'durmabem.com';
+const usuarioParaEmail = u => { u = norm(u).trim().replace(/\s+/g, ''); return u.includes('@') ? u : `${u}@${DOMINIO_LOGIN}`; };
+const emailParaUsuario = e => String(e || '').endsWith('@' + DOMINIO_LOGIN) ? e.slice(0, -DOMINIO_LOGIN.length - 1) : (e || '');
 const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 const ICON = {
@@ -1130,7 +1134,7 @@ function pgConfig(el) {
     <div style="display:flex;flex-direction:column;gap:16px">
       <div class="card">
         <h3>Acesso e sincronização</h3>
-        ${fb ? `<p>Conectado à nuvem como <b>${esc(user?.email || '')}</b>.</p>
+        ${fb ? `<p>Conectado à nuvem como <b>${esc(emailParaUsuario(user?.email))}</b>.</p>
           <p class="small muted" style="margin:6px 0 12px">Tudo o que você faz aqui aparece nos outros computadores. Sem internet, o sistema continua funcionando e envia as alterações quando a conexão voltar.</p>
           <button class="btn" id="kSair">Sair desta conta</button>`
       : `<p class="note">Modo local: os dados ficam só neste computador. Para usar em outros computadores com sincronização automática, preencha o arquivo <b>config.js</b> com os dados do Firebase (veja o LEIA-ME).</p>`}
@@ -1219,10 +1223,10 @@ function boot() {
   $('#loginForm').onsubmit = async e => {
     e.preventDefault();
     const btn = $('#loginBtn'); btn.disabled = true; btn.textContent = 'Entrando…'; $('#loginErro').textContent = '';
-    try { await firebase.auth().signInWithEmailAndPassword($('#loginEmail').value.trim(), $('#loginSenha').value); }
+    try { await firebase.auth().signInWithEmailAndPassword(usuarioParaEmail($('#loginEmail').value), $('#loginSenha').value); }
     catch (err) {
       $('#loginErro').textContent = {
-        'auth/invalid-credential': 'E-mail ou senha incorretos.', 'auth/wrong-password': 'E-mail ou senha incorretos.', 'auth/user-not-found': 'E-mail ou senha incorretos.',
+        'auth/invalid-credential': 'Usuário ou senha incorretos.', 'auth/wrong-password': 'Usuário ou senha incorretos.', 'auth/user-not-found': 'Usuário ou senha incorretos.', 'auth/invalid-email': 'Usuário inválido. Use só letras e números.',
         'auth/network-request-failed': 'Sem internet. O primeiro acesso em cada computador precisa de conexão.', 'auth/too-many-requests': 'Muitas tentativas. Aguarde alguns minutos.'
       }[err.code] || err.message;
     }

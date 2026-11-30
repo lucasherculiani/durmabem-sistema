@@ -24,12 +24,13 @@ O WhatsApp não deixa nenhum site anexar o arquivo sozinho. Por isso, no computa
 ## Onde fica o sistema
 - **Endereço:** https://lucasherculiani.github.io/durmabem-sistema/
 - **Código:** repositório GitHub `lucasherculiani/durmabem-sistema`. Publicação automática pelo GitHub Pages a cada atualização.
+- **Login:** por usuário (ex.: `loja`). Para criar um novo usuário, peça ao Claude; por baixo, o Firebase guarda como `usuario@durmabem.com`.
 - **Dados:** Firebase (Firestore + login por e-mail/senha). Regras de segurança em `firestore.rules`: só quem tem login lê e grava.
 
 ---
 
 ## Usar em outro computador
-Abra o endereço do sistema e faça login. No Chrome ou Edge, clique no ícone **Instalar** da barra de endereço para ele virar um aplicativo com atalho na área de trabalho.
+Abra o endereço do sistema e entre com usuário e senha. No Chrome ou Edge, clique no ícone **Instalar** da barra de endereço para ele virar um aplicativo com atalho na área de trabalho.
 O **primeiro acesso** em cada computador precisa de internet. Depois disso, o sistema abre e funciona offline.
 
 ## Sem internet
