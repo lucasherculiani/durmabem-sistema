@@ -37,8 +37,15 @@ const pad = n => String(n).padStart(2, '0');
 const numeroVenda = ms => { const d = new Date(ms); return `${String(d.getFullYear()).slice(2)}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`; };
 // Login por usuário: o Firebase exige e-mail, então "loja" vira "loja@durmabem.com" por baixo.
 const DOMINIO_LOGIN = 'durmabem.com';
-const usuarioParaEmail = u => { u = norm(u).trim().replace(/\s+/g, ''); return u.includes('@') ? u : `${u}@${DOMINIO_LOGIN}`; };
-const emailParaUsuario = e => String(e || '').endsWith('@' + DOMINIO_LOGIN) ? e.slice(0, -DOMINIO_LOGIN.length - 1) : (e || '');
+// Usuários cadastrados com outro e-mail no Firebase (apelido → e-mail)
+const USUARIOS_ESPECIAIS = { lucas: 'lucasherculiani@gmail.com' };
+const usuarioParaEmail = u => { u = norm(u).trim().replace(/\s+/g, ''); return u.includes('@') ? u : (USUARIOS_ESPECIAIS[u] || `${u}@${DOMINIO_LOGIN}`); };
+const emailParaUsuario = e => {
+  e = String(e || '');
+  const apelido = Object.keys(USUARIOS_ESPECIAIS).find(k => USUARIOS_ESPECIAIS[k] === e);
+  if (apelido) return apelido;
+  return e.endsWith('@' + DOMINIO_LOGIN) ? e.slice(0, -DOMINIO_LOGIN.length - 1) : e;
+};
 const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 const ICON = {
