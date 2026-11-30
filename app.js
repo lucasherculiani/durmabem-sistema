@@ -250,11 +250,25 @@ function fbListen() {
 const CFG_PADRAO = {
   nome: 'Durma Bem', cnpj: '', endereco: '', cidade: 'Marília - SP', telefone: '', instagram: '',
   vendedores: '', maxParcelas: 12, whatsAbrir: 'web',
+  descParcelamento: 10, descAvista: 10, descEspecial: 5, limRoupa: 8, limColchonete: 10,
   msgWhats: 'Segue o resumo da sua compra.',
   rodapeWhats: 'Obrigado pela preferência! Bons sonhos.',
   rodapePdf: 'Garantia conforme o fabricante. Confira o produto no ato da entrega. Obrigado pela preferência!'
 };
 const cfg = () => ({ ...CFG_PADRAO, ...(Store.data.config.loja || {}) });
+/* Descontos em cadeia: cada um é aplicado sobre o valor que sobrou do anterior */
+const DESCONTOS = (c = cfg()) => [
+  { id: 'parcelamento', nome: 'Parcelamento', pct: Number(c.descParcelamento) || 0 },
+  { id: 'avista', nome: 'Pagamento à vista', pct: Number(c.descAvista) || 0, requer: 'parcelamento' },
+  { id: 'especial', nome: 'Desconto especial', pct: Number(c.descEspecial) || 0 }
+];
+// Limite máximo de desconto por tipo de produto (em %)
+const LIMITES = (c = cfg()) => ({ roupa_cama: Number(c.limRoupa), colchonete: Number(c.limColchonete) });
+const fmtPct = x => (Math.round(x * 100) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%';
+function pctItem(i, pctCadeia, lim = LIMITES()) {
+  const L = lim[i.categoria];
+  return (L >= 0 && !isNaN(L) && pctCadeia > L / 100) ? L / 100 : pctCadeia;
+}
 
 /* ---------------- Logo em base64 para o PDF ---------------- */
 let LOGO = null;
@@ -380,7 +394,7 @@ window.addEventListener('storage', e => { if (e.key === LS_KEY && Store.mode ===
    TELA: NOVA VENDA
    ========================================================= */
 const novaVendaDraft = () => ({
-  clienteId: null, itens: [], descontoTipo: 'valor', desconto: 0, frete: 0,
+  clienteId: null, itens: [], cadeia: [], descontoTipo: 'valor', desconto: 0, frete: 0,
   pagamento: 'Pix', parcelas: 1, entregaTipo: 'retirada', entregaData: '', entregaEndereco: '',
   vendedor: localStorage.getItem('db_vendedor') || '', obs: ''
 });
@@ -389,11 +403,21 @@ const salvarRascunho = () => localStorage.setItem('db_rascunho', JSON.stringify(
 let pdvBusca = '';
 
 function calcTotais(v) {
-  const subtotal = Math.round(v.itens.reduce((s, i) => s + i.qtd * i.preco, 0) * 100) / 100;
-  const d = v.descontoTipo === 'pct' ? subtotal * (v.desconto || 0) / 100 : (v.desconto || 0);
-  const descontoValor = Math.min(subtotal, Math.round(d * 100) / 100);
-  const total = Math.max(0, Math.round((subtotal - descontoValor + (v.frete || 0)) * 100) / 100);
-  return { subtotal, descontoValor, total };
+  const r2 = n => Math.round(n * 100) / 100;
+  const subtotal = r2(v.itens.reduce((t, i) => t + i.qtd * i.preco, 0));
+  const sel = DESCONTOS().filter(d => (v.cadeia || []).includes(d.id) && d.pct > 0);
+  const pctCadeia = 1 - sel.reduce((f, d) => f * (1 - d.pct / 100), 1);
+  const lim = LIMITES();
+  let valorCadeia = 0, limitado = false;
+  v.itens.forEach(i => { const p = pctItem(i, pctCadeia, lim); if (p < pctCadeia) limitado = true; valorCadeia += i.qtd * i.preco * p; });
+  valorCadeia = r2(valorCadeia);
+  const base = subtotal - valorCadeia;
+  const d = v.descontoTipo === 'pct' ? base * (v.desconto || 0) / 100 : (v.desconto || 0);
+  const descontoExtra = Math.min(base, r2(d));
+  const descontoValor = r2(valorCadeia + descontoExtra);
+  const total = Math.max(0, r2(subtotal - descontoValor + (v.frete || 0)));
+  const cadeiaTxt = sel.map(x => x.pct + '%').join(' + ');
+  return { subtotal, sel, pctCadeia, valorCadeia, limitado, cadeiaTxt, descontoExtra, descontoValor, total };
 }
 
 function pgVenda(el) {
@@ -410,8 +434,12 @@ function pgVenda(el) {
       <h3>Cliente</h3>
       <div id="pdvCliente"></div>
       <div class="sec"><h3>Itens do pedido</h3><div id="pdvSugest"></div><div class="items" id="pdvItens"></div></div>
+      <div class="sec"><h3>Descontos</h3>
+        <div class="chips" id="vCadeia" style="margin:0 0 6px"></div>
+        <p class="small muted" id="vCadeiaInfo"></p>
+      </div>
       <div class="sec grid2">
-        <label class="f">Desconto
+        <label class="f">Desconto extra (opcional)
           <div class="row" style="gap:6px;flex-wrap:nowrap">
             <div class="seg" id="descTipo"><button data-t="valor">R$</button><button data-t="pct">%</button></div>
             <input class="in" id="vDesc" inputmode="decimal" value="${venda.desconto ? money(venda.desconto) : ''}" placeholder="0,00">
@@ -463,7 +491,23 @@ function pgVenda(el) {
   $('#btnFinalizar').onclick = finalizarVenda;
   $('#btnLimpar').onclick = async () => { if (await confirmar('Limpar pedido', 'Remover cliente e itens deste pedido?', { ok: 'Limpar', perigo: true })) { venda = novaVendaDraft(); salvarRascunho(); renderPage(); } };
 
-  renderSegs(); renderParcelas(); refreshVenda();
+  renderSegs(); renderParcelas(); renderCadeia(); refreshVenda();
+}
+function renderCadeia() {
+  const box = $('#vCadeia'); if (!box) return;
+  const ds = DESCONTOS(), lim = LIMITES();
+  venda.cadeia = venda.cadeia || [];
+  box.innerHTML = ds.map((d, k) => `<button class="chip ${venda.cadeia.includes(d.id) ? 'on' : ''}" data-dc="${d.id}">${k ? '+ ' : ''}${esc(d.nome)} ${fmtPct(d.pct)}</button>`).join('');
+  const t = calcTotais(venda);
+  $('#vCadeiaInfo').innerHTML = t.sel.length
+    ? `Cadeia: ${t.cadeiaTxt} = <b>${fmtPct(t.pctCadeia * 100)}</b> de desconto. Roupa de cama até ${fmtPct(lim.roupa_cama)} e colchonete até ${fmtPct(lim.colchonete)}.`
+    : `Clique para aplicar. Os descontos são calculados em cadeia, um sobre o outro.`;
+  $$('[data-dc]', box).forEach(b => b.onclick = () => {
+    const id = b.dataset.dc, on = venda.cadeia.includes(id);
+    if (on) venda.cadeia = venda.cadeia.filter(x => x !== id && ds.find(d => d.id === x)?.requer !== id);
+    else { venda.cadeia.push(id); const req = ds.find(d => d.id === id).requer; if (req && !venda.cadeia.includes(req)) venda.cadeia.push(req); }
+    salvarRascunho(); renderCadeia(); renderItens(); renderTotais();
+  });
 }
 function renderSegs() {
   $$('#descTipo button').forEach(b => b.classList.toggle('on', b.dataset.t === venda.descontoTipo));
@@ -479,7 +523,7 @@ function renderParcelas() {
 }
 function refreshVenda() {
   if (!$('#pdvGrid')) return;
-  renderGrid(); renderCliente(); renderItens(); renderTotais();
+  renderGrid(); renderCliente(); renderCadeia(); renderItens(); renderTotais();
 }
 const stockTag = p => {
   const e = Number(p.estoque) || 0, min = Number(p.estoqueMin) || 0;
@@ -609,6 +653,7 @@ function renderItens() {
   const sug = $('#pdvSugest');
   if (!venda.itens.length) { box.innerHTML = `<div class="empty small" style="padding:14px">Clique nos produtos para adicionar ao pedido.</div>`; if (sug) sug.innerHTML = ''; return; }
   venda.itens = ordenarItens(venda.itens);
+  const tC = calcTotais(venda), pcI = venda.itens.map(i => pctItem(i, tC.pctCadeia));
   box.innerHTML = venda.itens.map((i, idx) => `
     <div class="item ${i.conjuntoId ? 'item-conj' : ''}">
       <div class="item-info">${i.conjuntoId ? '<span class="tag yellow" style="margin-bottom:3px">Conjunto</span> ' : ''}<b>${esc(i.nome)}</b><small>${esc(subItem(i))}</small>
@@ -620,6 +665,7 @@ function renderItens() {
         <span class="item-total">${brl(i.qtd * i.preco)}</span>
       </div>
       ${(i.passo || 1) > 1 ? `<div class="small muted" style="grid-column:1/-1">${i.qtd} peças × ${brl(i.preco)} (vende em par)</div>` : ''}
+      ${pcI[idx] > 0 ? `<div class="small" style="grid-column:1/-1;color:var(--verde)">Com desconto de ${fmtPct(pcI[idx] * 100)}: <b>${brl(i.qtd * i.preco * (1 - pcI[idx]))}</b></div>` : ''}
     </div>`).join('');
   const done = () => { salvarRascunho(); renderItens(); renderTotais(); };
   $$('[data-q]', box).forEach(b => b.onclick = () => { const i = venda.itens[b.dataset.i], p = i.passo || 1; i.qtd = Math.max(p, i.qtd + (+b.dataset.q) * p); done(); });
@@ -639,7 +685,8 @@ function renderTotais() {
   const t = calcTotais(venda);
   $('#pdvTotais').innerHTML = `
     <div><span>Subtotal</span><span>${brl(t.subtotal)}</span></div>
-    ${t.descontoValor ? `<div><span>Desconto</span><span>− ${brl(t.descontoValor)}</span></div>` : ''}
+    ${t.valorCadeia ? `<div><span>Desconto ${t.cadeiaTxt} <span class="muted">(${fmtPct(t.pctCadeia * 100)}${t.limitado ? ', com limites' : ''})</span></span><span>− ${brl(t.valorCadeia)}</span></div>` : ''}
+    ${t.descontoExtra ? `<div><span>Desconto extra</span><span>− ${brl(t.descontoExtra)}</span></div>` : ''}
     ${venda.frete ? `<div><span>Frete / montagem</span><span>${brl(venda.frete)}</span></div>` : ''}
     <div class="tot"><span>Total</span><span>${brl(t.total)}</span></div>
     ${venda.parcelas > 1 ? `<div class="small muted"><span>${venda.parcelas}x de</span><span>${brl(t.total / venda.parcelas)}</span></div>` : ''}`;
@@ -701,7 +748,9 @@ function finalizarVenda() {
     numero: numeroVenda(agora), criadoEm: agora,
     cliente: { id: cli.id, nome: cli.nome, telefone: cli.telefone || '', cpf: cli.cpf || '', endereco: cli.endereco || '', bairro: cli.bairro || '', cidade: cli.cidade || '' },
     itens: ordenarItens(venda.itens).map(i => ({ ...i })),
-    subtotal: t.subtotal, desconto: t.descontoValor, frete: venda.frete || 0, total: t.total,
+    subtotal: t.subtotal, desconto: t.descontoValor, descontoCadeia: t.valorCadeia, descontoExtra: t.descontoExtra,
+    cadeia: t.sel.map(d => ({ nome: d.nome, pct: d.pct })), cadeiaTxt: t.cadeiaTxt, pctCadeia: Math.round(t.pctCadeia * 10000) / 100,
+    frete: venda.frete || 0, total: t.total,
     pagamento: venda.pagamento, parcelas: PARCELAVEL.includes(venda.pagamento) ? venda.parcelas : 1,
     entrega: { tipo: venda.entregaTipo, data: venda.entregaTipo === 'entrega' ? venda.entregaData : '', endereco: venda.entregaTipo === 'entrega' ? venda.entregaEndereco : '' },
     vendedor: venda.vendedor || '', obs: venda.obs || '',
@@ -743,6 +792,14 @@ function modalVendaFinalizada(id) {
 /* =========================================================
    PDF · IMPRESSÃO · WHATSAPP
    ========================================================= */
+// Linhas de desconto de uma venda (compatível com vendas antigas)
+const linhasDesconto = v => {
+  if (v.descontoCadeia == null && v.descontoExtra == null) return v.desconto ? [['Desconto', v.desconto]] : [];
+  const L = [];
+  if (v.descontoCadeia) L.push([`Desconto ${v.cadeiaTxt} (${fmtPct(v.pctCadeia)})`, v.descontoCadeia]);
+  if (v.descontoExtra) L.push(['Desconto extra', v.descontoExtra]);
+  return L;
+};
 const pagTextoBase = v => v.parcelas > 1 ? `${v.pagamento} · ${v.parcelas}x de ${brl(v.total / v.parcelas)}` : v.pagamento;
 const pagTexto = pagTextoBase;
 const nomeArquivo = v => `Pedido-${v.numero}-${norm(v.cliente.nome).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.pdf`;
@@ -797,20 +854,20 @@ function gerarPDF(v) {
     theme: 'plain',
     styles: { font: 'helvetica', fontSize: 9.5, cellPadding: { top: 3, bottom: 3, left: 3, right: 3 }, textColor: [31, 26, 46], lineColor: [227, 223, 238], lineWidth: { bottom: 0.2 } },
     headStyles: { fillColor: AZUL, textColor: 255, fontStyle: 'bold', fontSize: 9 },
-    columnStyles: { 0: { cellWidth: 78 }, 2: { halign: 'center', cellWidth: 14 }, 3: { halign: 'right', cellWidth: 30 }, 4: { halign: 'right', cellWidth: 30, fontStyle: 'bold' } },
+    columnStyles: { 0: { cellWidth: 72 }, 2: { halign: 'center', cellWidth: 14 }, 3: { halign: 'right', cellWidth: 30 }, 4: { halign: 'right', cellWidth: 30, fontStyle: 'bold' } },
     didParseCell: d => { if (d.section === 'head' && d.column.index >= 2) d.cell.styles.halign = d.column.index === 2 ? 'center' : 'right'; }
   });
   y = doc.lastAutoTable.finalY + 6;
   if (y > 225) { doc.addPage(); y = 20; }
 
   // Totais (direita)
-  const bx = W - M - 72, linhasTot = [['Subtotal', brl(v.subtotal)]];
-  if (v.desconto) linhasTot.push(['Desconto', '- ' + brl(v.desconto)]);
+  const bx = W - M - 92, linhasTot = [['Subtotal', brl(v.subtotal)]];
+  linhasDesconto(v).forEach(([a, b]) => linhasTot.push([a, '- ' + brl(b)]));
   if (v.frete) linhasTot.push(['Frete / montagem', brl(v.frete)]);
   let ty = y;
   doc.setFontSize(9.5);
   linhasTot.forEach(([a, b]) => { doc.setFont('helvetica', 'normal'); doc.setTextColor(...CINZA); doc.text(a, bx + 4, ty + 4); doc.setTextColor(31, 26, 46); doc.text(b, W - M - 4, ty + 4, { align: 'right' }); ty += 6; });
-  doc.setFillColor(...ROXO); doc.roundedRect(bx, ty, 72, 11, 2, 2, 'F');
+  doc.setFillColor(...ROXO); doc.roundedRect(bx, ty, 92, 11, 2, 2, 'F');
   doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('TOTAL', bx + 4, ty + 7.3);
   doc.setFontSize(13); doc.text(brl(v.total), W - M - 4, ty + 7.5, { align: 'right' });
   ty += 15;
@@ -890,7 +947,7 @@ function textoWhats(v) {
   });
   L.push('');
   L.push(`Subtotal: ${brl(v.subtotal)}`);
-  if (v.desconto) L.push(`Desconto: - ${brl(v.desconto)}`);
+  linhasDesconto(v).forEach(([a, b]) => L.push(`${a}: - ${brl(b)}`));
   if (v.frete) L.push(`Frete/montagem: ${brl(v.frete)}`);
   L.push(`*Total: ${brl(v.total)}*`);
   L.push(`Pagamento: ${pagTexto(v)}`);
@@ -1058,7 +1115,7 @@ function modalVenda(id) {
     </tbody></table>
     <div class="totais">
       <div><span>Subtotal</span><span>${brl(v.subtotal)}</span></div>
-      ${v.desconto ? `<div><span>Desconto</span><span>− ${brl(v.desconto)}</span></div>` : ''}
+      ${linhasDesconto(v).map(([a, b]) => `<div><span>${esc(a)}</span><span>− ${brl(b)}</span></div>`).join('')}
       ${v.frete ? `<div><span>Frete / montagem</span><span>${brl(v.frete)}</span></div>` : ''}
       <div class="tot"><span>Total</span><span>${brl(v.total)}</span></div>
     </div>
@@ -1416,6 +1473,20 @@ function pgConfig(el) {
       : `<p class="note">Modo local: os dados ficam só neste computador. Para usar em outros computadores com sincronização automática, preencha o arquivo <b>config.js</b> com os dados do Firebase (veja o LEIA-ME).</p>`}
       </div>
       <div class="card">
+        <h3>Descontos em cadeia</h3>
+        <p class="small muted" style="margin-bottom:10px">Cada desconto é aplicado sobre o valor que sobrou do anterior. "À vista" sempre vem junto com o de parcelamento.</p>
+        <div class="grid3">
+          <label class="f">Parcelamento (%)<input class="in" id="kD1" inputmode="decimal" value="${String(c.descParcelamento).replace('.', ',')}"></label>
+          <label class="f">À vista, adicional (%)<input class="in" id="kD2" inputmode="decimal" value="${String(c.descAvista).replace('.', ',')}"></label>
+          <label class="f">Desconto especial (%)<input class="in" id="kD3" inputmode="decimal" value="${String(c.descEspecial).replace('.', ',')}"></label>
+        </div>
+        <div class="grid2" style="margin-top:10px">
+          <label class="f">Limite para roupa de cama (%)<input class="in" id="kL1" inputmode="decimal" value="${String(c.limRoupa).replace('.', ',')}"></label>
+          <label class="f">Limite para colchonete (%)<input class="in" id="kL2" inputmode="decimal" value="${String(c.limColchonete).replace('.', ',')}"></label>
+        </div>
+        <button class="btn primary" id="kSalvarDesc" style="margin-top:12px">Salvar descontos</button>
+      </div>
+      <div class="card">
         <h3>Backup</h3>
         <p class="small muted" style="margin-bottom:10px">Gera um arquivo com produtos, clientes e vendas. Serve como cópia de segurança ou para levar os dados do modo local para outro computador.</p>
         <div class="row"><button class="btn" id="kExp">Baixar backup</button><label class="btn">Restaurar backup<input type="file" id="kImp" accept=".json" hidden></label></div>
@@ -1439,6 +1510,10 @@ function pgConfig(el) {
       whatsAbrir: $('#kWa').value, msgWhats: $('#kMsg').value.trim(), rodapeWhats: $('#kRodWa').value.trim(), rodapePdf: $('#kRodPdf').value.trim()
     });
     toast('Dados da loja salvos.', 'ok');
+  };
+  $('#kSalvarDesc').onclick = () => {
+    save('config', { id: 'loja', descParcelamento: parseMoney($('#kD1').value), descAvista: parseMoney($('#kD2').value), descEspecial: parseMoney($('#kD3').value), limRoupa: parseMoney($('#kL1').value), limColchonete: parseMoney($('#kL2').value) });
+    toast('Descontos salvos.', 'ok');
   };
   if (fb) $('#kSair').onclick = async () => { if (await confirmar('Sair', 'Sair da conta neste computador?', { ok: 'Sair' })) { Store.unsubs.forEach(u => u()); await firebase.auth().signOut(); } };
   $('#kExp').onclick = () => {
