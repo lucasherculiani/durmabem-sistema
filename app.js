@@ -1537,8 +1537,8 @@ function itensCarga2() {
     P('box-lobbox-suede-c', 'box', 'Box Lobbox Suede', 'Casal', '', 498, { cor: 'Marrom' }),
     P('box-lobbox-qb', 'box', 'Box Lobbox', 'Queen bipartido', '', 440, { qtdVenda: 2 }),
     P('box-lobbox-saturno-qb', 'box', 'Box Lobbox Saturno', 'Queen bipartido', '', 428, { cor: 'Bege', qtdVenda: 2 }),
-    P('gazin-titanfirm-k', 'colchao', 'Gazin Titanfirm', 'King', '', 0),
-    P('box-quality-kb', 'box', 'Box Quality', 'King bipartido', '', 0, { qtdVenda: 2 }),
+    P('gazin-titanfirm-k', 'colchao', 'Gazin Titanfirm', 'King', '', 3518),
+    P('box-quality-kb', 'box', 'Box Gazin', 'King bipartido', '', 440, { qtdVenda: 2 }),
     P('encosto-triangulo', 'encosto', 'Encosto Triângulo', '', '', 150)
   ];
 }
@@ -1566,10 +1566,16 @@ function ajusteCarga3() {
   });
   conjuntosCarga2().forEach(cj => { if (Store.data.conjuntos[cj.id]) save('conjuntos', { id: cj.id, itens: cj.itens }); });
 }
+/* Ajuste: preços do conjunto King (Titanfirm King R$ 3.518 + Box Gazin 0,96x2,03 R$ 440 cada) */
+function ajusteCarga4() {
+  if (Store.data.produtos['c2-gazin-titanfirm-k']) save('produtos', { id: 'c2-gazin-titanfirm-k', preco: 3518 });
+  if (Store.data.produtos['c2-box-quality-kb']) save('produtos', { id: 'c2-box-quality-kb', nome: 'Box Gazin', preco: 440 });
+}
 const CARGAS = [
   { id: 'carga_2026_11_30', produtos: itensCarga },
   { id: 'carga_2026_11_30b', produtos: itensCarga2, conjuntos: conjuntosCarga2 },
-  { id: 'carga_2026_11_30c', produtos: itensCarga2, conjuntos: conjuntosCarga2, ajuste: ajusteCarga3 }
+  { id: 'carga_2026_11_30c', produtos: itensCarga2, conjuntos: conjuntosCarga2, ajuste: ajusteCarga3 },
+  { id: 'carga_2026_11_30d', produtos: () => [], ajuste: ajusteCarga4 }
 ];
 const idCarga = x => 'c-' + norm(`${x.nome} ${x.medida.split(' ').filter(w => !/\d/.test(w)).join(' ')} ${x.cor}`).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 let cargaVerificada = false;
