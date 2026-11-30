@@ -206,3 +206,10 @@ tr.click:hover .add-ic{background:var(--azul);color:#fff}
 .ptbl-pdv th:nth-child(1){width:35%}.ptbl-pdv th:nth-child(2){width:22%}.ptbl-pdv th:nth-child(3){width:13%}.ptbl-pdv th:nth-child(4){width:13%}.ptbl-pdv th:nth-child(5){width:11%}.ptbl-pdv th:nth-child(6){width:52px}
 .ptbl-est{min-width:760px}
 .ptbl-est th:nth-child(1){width:30%}.ptbl-est th:nth-child(2){width:19%}.ptbl-est th:nth-child(3){width:10%}.ptbl-est th:nth-child(4){width:12%}.ptbl-est th:nth-child(5){width:9%}.ptbl-est th:nth-child(6){width:200px}
+
+/* ---------- Conjuntos ---------- */
+.grp-conj{border-color:#EBD97A}
+.grp-conj.open .grp-h{background:var(--amarelo-claro)}
+.ptbl-conj th:nth-child(1){width:22%}.ptbl-conj th:nth-child(2){width:46%}.ptbl-conj th:nth-child(3){width:14%}.ptbl-conj th:nth-child(4){width:11%}.ptbl-conj th:nth-child(5){width:52px}
+.item-conj{border-color:#EBD97A;background:#FFFDF2}
+.note.sug{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-bottom:8px}
