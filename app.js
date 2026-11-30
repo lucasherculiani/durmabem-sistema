@@ -1,0 +1,1232 @@
+/* =========================================================
+   Durma Bem · Sistema da loja
+   Telas: Atendimento · Vendas · Estoque · Clientes · Configurações
+   Dados: Firebase Firestore (com cache offline) ou modo local
+   ========================================================= */
+'use strict';
+const VERSAO = '1.0.0';
+
+/* ---------------- Utilidades ---------------- */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const brlTexto = n => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const brl = brlTexto;
+const parseMoney = v => {
+  if (typeof v === 'number') return v;
+  let s = String(v || '').replace(/[R$\s ]/g, '');
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  const n = parseFloat(s);
+  return isNaN(n) ? 0 : Math.round(n * 100) / 100;
+};
+const money = n => (Number(n) || 0).toFixed(2).replace('.', ',');
+const digits = s => String(s || '').replace(/\D/g, '');
+const fmtPhone = s => {
+  const d = digits(s).replace(/^55(?=\d{10,11}$)/, '');
+  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return s || '';
+};
+const waPhone = s => { let d = digits(s); if (d.length === 10 || d.length === 11) d = '55' + d; return d; };
+const fmtDate = ms => new Date(ms).toLocaleDateString('pt-BR');
+const fmtDateTime = ms => new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const fmtISO = iso => iso ? iso.split('-').reverse().join('/') : '';
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const pad = n => String(n).padStart(2, '0');
+const numeroVenda = ms => { const d = new Date(ms); return `${String(d.getFullYear()).slice(2)}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`; };
+const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+const ICON = {
+  cart: '<path d="M3 3h2l2.4 12.2a2 2 0 0 0 2 1.6h8.8a2 2 0 0 0 2-1.6L22 7H6"/><circle cx="10" cy="21" r="1"/><circle cx="18" cy="21" r="1"/>',
+  receipt: '<path d="M5 2h14v20l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/>',
+  box: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
+  users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/>',
+  cog: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  pdf: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-6M9 15l3 3 3-3"/>',
+  print: '<path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/>',
+  whats: '<path d="M3 21l1.6-4.7A8.5 8.5 0 1 1 8 19.6z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1.2-1.4-2-1-1 .8a4 4 0 0 1-2-2l.8-1-1-2z"/>',
+  edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
+  up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
+};
+const ico = n => `<svg viewBox="0 0 24 24">${ICON[n]}</svg>`;
+
+/* ---------------- Cadastros fixos ---------------- */
+const CATEGORIAS = [
+  { id: 'colchao', nome: 'Colchão' },
+  { id: 'colchonete', nome: 'Colchonete' },
+  { id: 'box', nome: 'Box' },
+  { id: 'box_bau', nome: 'Box Baú' },
+  { id: 'travesseiro', nome: 'Travesseiro' },
+  { id: 'roupa_cama', nome: 'Roupa de cama' },
+  { id: 'protetor_imp', nome: 'Protetor impermeável' },
+  { id: 'protetor_trav', nome: 'Protetor de travesseiro' }
+];
+const catNome = id => (CATEGORIAS.find(c => c.id === id) || {}).nome || '—';
+const MEDIDAS = ['Solteiro 88x188', 'Solteiro King 96x203', 'Viúva 128x188', 'Casal 138x188', 'Queen 158x198', 'King 193x203', 'Berço 60x130', '50x70', '50x90', 'Padrão'];
+const PAGAMENTOS = ['Pix', 'Dinheiro', 'Cartão de débito', 'Cartão de crédito', 'Crediário / Carnê', 'Boleto', 'Transferência'];
+const PARCELAVEL = ['Cartão de crédito', 'Crediário / Carnê', 'Boleto'];
+
+/* =========================================================
+   CAMADA DE DADOS
+   Mesmo funcionamento nos dois modos:
+   - firebase: Firestore com cache offline (salva no PC e sobe quando voltar a internet)
+   - local: tudo no navegador deste computador
+   ========================================================= */
+const Store = {
+  mode: 'local',
+  fs: null,
+  data: { produtos: {}, clientes: {}, vendas: {}, movimentos: {}, config: {} },
+  pending: {},
+  unsubs: []
+};
+const LS_KEY = 'durmabem_db_v1';
+
+function localLoad() {
+  try { const d = JSON.parse(localStorage.getItem(LS_KEY)); if (d) Object.keys(Store.data).forEach(k => Store.data[k] = d[k] || {}); } catch (e) { console.warn(e); }
+}
+function localPersist() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(Store.data)); }
+  catch (e) { toast('Espaço do navegador cheio. Faça um backup em Configurações.', 'erro'); }
+}
+function erroSalvar(e) { console.error(e); toast('Erro ao salvar na nuvem: ' + (e.code || e.message), 'erro'); }
+
+/** Cria ou atualiza um documento (merge). Retorna o id. */
+function save(col, doc) {
+  const id = doc.id || uid();
+  const atual = Store.data[col][id];
+  const agora = Date.now();
+  const novo = { ...(atual || {}), ...doc, id, atualizadoEm: agora };
+  if (!novo.criadoEm) novo.criadoEm = agora;
+  Store.data[col][id] = novo;
+  if (Store.mode === 'local') localPersist();
+  else {
+    const { id: _, ...rest } = { ...doc, atualizadoEm: agora, criadoEm: novo.criadoEm };
+    // não usamos "await": offline a promessa só resolve quando a internet voltar
+    Store.fs.collection(col).doc(id).set(rest, { merge: true }).catch(erroSalvar);
+  }
+  agendarRender();
+  return id;
+}
+/** Soma/subtrai um número (estoque). Seguro mesmo com 2 computadores vendendo ao mesmo tempo. */
+function inc(col, id, campo, n) {
+  const d = Store.data[col][id];
+  if (!d) return;
+  d[campo] = (Number(d[campo]) || 0) + n;
+  d.atualizadoEm = Date.now();
+  if (Store.mode === 'local') localPersist();
+  else Store.fs.collection(col).doc(id).update({ [campo]: firebase.firestore.FieldValue.increment(n), atualizadoEm: d.atualizadoEm }).catch(erroSalvar);
+  agendarRender();
+}
+function del(col, id) {
+  delete Store.data[col][id];
+  if (Store.mode === 'local') localPersist();
+  else Store.fs.collection(col).doc(id).delete().catch(erroSalvar);
+  agendarRender();
+}
+const list = col => Object.values(Store.data[col]);
+
+function fbListen() {
+  const db = Store.fs;
+  const handler = col => snap => {
+    const m = {};
+    snap.forEach(d => { m[d.id] = { id: d.id, ...d.data() }; });
+    Store.data[col] = m;
+    Store.pending[col] = snap.metadata.hasPendingWrites;
+    agendarRender();
+  };
+  const erro = e => { console.error(e); toast('Sem permissão para ler os dados. Verifique as regras do Firestore.', 'erro'); };
+  const opt = { includeMetadataChanges: true };
+  Store.unsubs = [
+    db.collection('produtos').onSnapshot(opt, handler('produtos'), erro),
+    db.collection('clientes').onSnapshot(opt, handler('clientes'), erro),
+    db.collection('vendas').orderBy('criadoEm', 'desc').limit(1500).onSnapshot(opt, handler('vendas'), erro),
+    db.collection('movimentos').orderBy('criadoEm', 'desc').limit(300).onSnapshot(opt, handler('movimentos'), erro),
+    db.collection('config').onSnapshot(opt, handler('config'), erro)
+  ];
+}
+
+/* ---------------- Configurações da loja ---------------- */
+const CFG_PADRAO = {
+  nome: 'Durma Bem', cnpj: '', endereco: '', cidade: 'Marília - SP', telefone: '', instagram: '',
+  vendedores: '', maxParcelas: 12, whatsAbrir: 'web',
+  msgWhats: 'Segue o resumo da sua compra.',
+  rodapeWhats: 'Obrigado pela preferência! Bons sonhos.',
+  rodapePdf: 'Garantia conforme o fabricante. Confira o produto no ato da entrega. Obrigado pela preferência!'
+};
+const cfg = () => ({ ...CFG_PADRAO, ...(Store.data.config.loja || {}) });
+
+/* ---------------- Logo em base64 para o PDF ---------------- */
+let LOGO = null;
+fetch('img/logo.jpg').then(r => r.blob()).then(b => { const fr = new FileReader(); fr.onload = () => LOGO = fr.result; fr.readAsDataURL(b); }).catch(() => {});
+
+/* =========================================================
+   INTERFACE GERAL
+   ========================================================= */
+function toast(msg, tipo = '') {
+  const t = document.createElement('div');
+  t.className = 'toast ' + tipo;
+  t.textContent = msg;
+  $('#toasts').appendChild(t);
+  setTimeout(() => t.remove(), tipo === 'erro' ? 6000 : 4200);
+}
+
+const modais = [];
+function openModal(html, { lg = false, onClose } = {}) {
+  const ov = document.createElement('div');
+  ov.className = 'ov';
+  ov.innerHTML = `<div class="modal ${lg ? 'lg' : ''}">${html}</div>`;
+  ov.addEventListener('mousedown', e => { if (e.target === ov) closeModal(); });
+  ov._onClose = onClose;
+  document.body.appendChild(ov);
+  modais.push(ov);
+  const f = $('[autofocus]', ov); if (f) setTimeout(() => f.focus(), 50);
+  $$('[data-close]', ov).forEach(b => b.onclick = () => closeModal());
+  return ov;
+}
+function closeModal() {
+  const ov = modais.pop();
+  if (!ov) return;
+  ov.remove();
+  ov._onClose && ov._onClose();
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && modais.length) closeModal(); });
+const mHead = t => `<div class="m-head"><h2>${t}</h2><button class="x" data-close>${ico('x')}</button></div>`;
+
+function confirmar(titulo, texto, { ok = 'Confirmar', perigo = false } = {}) {
+  return new Promise(res => {
+    let r = false;
+    const m = openModal(`${mHead(titulo)}<div class="m-body"><p>${texto}</p></div>
+      <div class="m-foot"><button class="btn" data-close>Voltar</button><button class="btn ${perigo ? 'danger fill' : 'primary'}" id="cfOk">${ok}</button></div>`,
+      { onClose: () => res(r) });
+    $('#cfOk', m).onclick = () => { r = true; closeModal(); };
+  });
+}
+
+// Máscara de telefone em qualquer input com data-phone
+document.addEventListener('input', e => {
+  if (!e.target.matches('[data-phone]')) return;
+  const d = digits(e.target.value).slice(0, 11);
+  let v = d;
+  if (d.length > 2) v = `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  if (d.length > 6) v = `(${d.slice(0, 2)}) ${d.slice(2, d.length === 11 ? 7 : 6)}-${d.slice(d.length === 11 ? 7 : 6)}`;
+  e.target.value = v;
+});
+
+/* ---------------- Navegação ---------------- */
+const PAGINAS = {
+  venda: { titulo: 'Atendimento', icone: 'cart', render: pgVenda, refresh: refreshVenda },
+  vendas: { titulo: 'Vendas', icone: 'receipt', render: pgVendas, refresh: refreshVendas },
+  estoque: { titulo: 'Estoque', icone: 'box', render: pgEstoque, refresh: refreshEstoque },
+  clientes: { titulo: 'Clientes', icone: 'users', render: pgClientes, refresh: refreshClientes },
+  config: { titulo: 'Configurações', icone: 'cog', render: pgConfig, refresh: () => {} }
+};
+let paginaAtual = 'venda';
+function rota() {
+  const [p, q] = (location.hash.slice(1) || 'venda').split('?');
+  return { pagina: PAGINAS[p] ? p : 'venda', params: new URLSearchParams(q || '') };
+}
+function renderPage() {
+  const { pagina, params } = rota();
+  paginaAtual = pagina;
+  $('#pageTitle').textContent = PAGINAS[pagina].titulo;
+  PAGINAS[pagina].render($('#page'), params);
+  renderNav();
+  renderStatus();
+}
+window.addEventListener('hashchange', renderPage);
+
+function renderNav() {
+  const pend = vendasPendentes().length;
+  $('#nav').innerHTML = Object.entries(PAGINAS).map(([k, p]) =>
+    `<a href="#${k}" class="${k === paginaAtual ? 'on' : ''}">${ico(p.icone)}<span>${p.titulo}</span>${k === 'vendas' && pend ? `<span class="badge">${pend}</span>` : ''}</a>`).join('');
+  $('#sideNome').textContent = cfg().nome;
+  $('#sideFoot').textContent = `Versão ${VERSAO} · ${Store.mode === 'firebase' ? 'Nuvem' : 'Modo local'}`;
+}
+function renderStatus() {
+  const el = $('#syncStatus');
+  const pendWrites = Object.values(Store.pending).some(Boolean);
+  let cls = '', txt = 'Sincronizado';
+  if (Store.mode === 'local') { cls = 'local'; txt = navigator.onLine ? 'Modo local' : 'Modo local · offline'; }
+  else if (!navigator.onLine) { cls = 'off'; txt = 'Offline · salvo neste PC'; }
+  else if (pendWrites) { cls = 'sync'; txt = 'Sincronizando…'; }
+  el.className = 'status ' + cls;
+  el.lastElementChild.textContent = txt;
+  const pend = vendasPendentes().length;
+  const pill = $('#pendPill');
+  pill.classList.toggle('hidden', !pend);
+  pill.innerHTML = `${ico('whats')} ${pend} aguardando WhatsApp`;
+}
+let rafPend = false;
+function agendarRender() {
+  if (rafPend) return;
+  rafPend = true;
+  requestAnimationFrame(() => {
+    rafPend = false;
+    if ($('#app').classList.contains('hidden')) return;
+    PAGINAS[paginaAtual].refresh();
+    renderNav(); renderStatus();
+  });
+}
+window.addEventListener('online', () => {
+  renderStatus();
+  const n = vendasPendentes().length;
+  if (n) toast(`Internet voltou: ${n} venda(s) aguardando envio no WhatsApp.`, 'ok');
+});
+window.addEventListener('offline', () => { renderStatus(); toast('Sem internet. Pode continuar vendendo: tudo fica salvo neste computador.', 'aviso'); });
+window.addEventListener('storage', e => { if (e.key === LS_KEY && Store.mode === 'local') { localLoad(); agendarRender(); } });
+
+/* =========================================================
+   TELA: NOVA VENDA
+   ========================================================= */
+const novaVendaDraft = () => ({
+  clienteId: null, itens: [], descontoTipo: 'valor', desconto: 0, frete: 0,
+  pagamento: 'Pix', parcelas: 1, entregaTipo: 'retirada', entregaData: '', entregaEndereco: '',
+  vendedor: localStorage.getItem('db_vendedor') || '', obs: ''
+});
+let venda = (() => { try { return JSON.parse(localStorage.getItem('db_rascunho')) || novaVendaDraft(); } catch { return novaVendaDraft(); } })();
+const salvarRascunho = () => localStorage.setItem('db_rascunho', JSON.stringify(venda));
+let pdvCat = 'todos', pdvBusca = '';
+
+function calcTotais(v) {
+  const subtotal = Math.round(v.itens.reduce((s, i) => s + i.qtd * i.preco, 0) * 100) / 100;
+  const d = v.descontoTipo === 'pct' ? subtotal * (v.desconto || 0) / 100 : (v.desconto || 0);
+  const descontoValor = Math.min(subtotal, Math.round(d * 100) / 100);
+  const total = Math.max(0, Math.round((subtotal - descontoValor + (v.frete || 0)) * 100) / 100);
+  return { subtotal, descontoValor, total };
+}
+
+function pgVenda(el) {
+  const c = cfg();
+  const vendedores = c.vendedores.split(',').map(s => s.trim()).filter(Boolean);
+  el.innerHTML = `
+  <div class="pdv">
+    <section class="card">
+      <div class="row"><div class="search">${ico('search')}<input class="in" id="pdvBusca" placeholder="Buscar produto, medida ou marca…" value="${esc(pdvBusca)}"></div></div>
+      <div class="chips" id="pdvCats"></div>
+      <div class="prod-grid" id="pdvGrid"></div>
+    </section>
+    <aside class="card pdv-pedido">
+      <h3>Cliente</h3>
+      <div id="pdvCliente"></div>
+      <div class="sec"><h3>Itens do pedido</h3><div class="items" id="pdvItens"></div></div>
+      <div class="sec grid2">
+        <label class="f">Desconto
+          <div class="row" style="gap:6px;flex-wrap:nowrap">
+            <div class="seg" id="descTipo"><button data-t="valor">R$</button><button data-t="pct">%</button></div>
+            <input class="in" id="vDesc" inputmode="decimal" value="${venda.desconto ? money(venda.desconto) : ''}" placeholder="0,00">
+          </div></label>
+        <label class="f">Frete / montagem<input class="in" id="vFrete" inputmode="decimal" value="${venda.frete ? money(venda.frete) : ''}" placeholder="0,00"></label>
+      </div>
+      <div class="sec grid2">
+        <label class="f">Forma de pagamento<select class="in" id="vPag">${PAGAMENTOS.map(p => `<option ${p === venda.pagamento ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
+        <label class="f" id="wrapParc">Parcelas<select class="in" id="vParc"></select></label>
+      </div>
+      <div class="sec">
+        <div class="seg" id="entTipo" style="margin-bottom:8px"><button data-t="retirada">Retirada na loja</button><button data-t="entrega">Entrega</button></div>
+        <div id="wrapEnt" class="grid2">
+          <label class="f">Data da entrega<input class="in" type="date" id="vEntData" value="${esc(venda.entregaData)}"></label>
+          <label class="f">Endereço de entrega<input class="in" id="vEntEnd" value="${esc(venda.entregaEndereco)}" placeholder="Rua, nº, bairro"></label>
+        </div>
+      </div>
+      <div class="sec grid2">
+        <label class="f">Vendedor${vendedores.length
+          ? `<select class="in" id="vVend"><option value="">—</option>${vendedores.map(v => `<option ${v === venda.vendedor ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`
+          : `<input class="in" id="vVend" value="${esc(venda.vendedor)}" placeholder="Nome">`}</label>
+        <label class="f">Observações<input class="in" id="vObs" value="${esc(venda.obs)}" placeholder="Ex.: cor, prazo…"></label>
+      </div>
+      <div class="totais" id="pdvTotais"></div>
+      <button class="btn primary lg" id="btnFinalizar">${ico('check')} Finalizar atendimento</button>
+      <button class="btn sm" id="btnLimpar" style="width:100%;margin-top:8px;border:0;color:var(--cinza)">Limpar pedido</button>
+    </aside>
+  </div>`;
+
+  $('#pdvBusca').oninput = e => { pdvBusca = e.target.value; renderGrid(); };
+  const up = () => { salvarRascunho(); renderTotais(); };
+  $('#vDesc').oninput = e => { venda.desconto = parseMoney(e.target.value); up(); };
+  $('#vFrete').oninput = e => { venda.frete = parseMoney(e.target.value); up(); };
+  $('#vPag').onchange = e => { venda.pagamento = e.target.value; if (!PARCELAVEL.includes(venda.pagamento)) venda.parcelas = 1; renderParcelas(); up(); };
+  $('#vParc').onchange = e => { venda.parcelas = +e.target.value; up(); };
+  $('#vEntData').onchange = e => { venda.entregaData = e.target.value; salvarRascunho(); };
+  $('#vEntEnd').oninput = e => { venda.entregaEndereco = e.target.value; salvarRascunho(); };
+  $('#vVend').onchange = e => { venda.vendedor = e.target.value; salvarRascunho(); };
+  $('#vVend').oninput = e => { venda.vendedor = e.target.value; salvarRascunho(); };
+  $('#vObs').oninput = e => { venda.obs = e.target.value; salvarRascunho(); };
+  $$('#descTipo button').forEach(b => b.onclick = () => { venda.descontoTipo = b.dataset.t; renderSegs(); up(); });
+  $$('#entTipo button').forEach(b => b.onclick = () => {
+    venda.entregaTipo = b.dataset.t;
+    if (venda.entregaTipo === 'entrega' && !venda.entregaEndereco) { venda.entregaEndereco = enderecoCliente(Store.data.clientes[venda.clienteId]); $('#vEntEnd').value = venda.entregaEndereco; }
+    renderSegs(); salvarRascunho();
+  });
+  $('#btnFinalizar').onclick = finalizarVenda;
+  $('#btnLimpar').onclick = async () => { if (await confirmar('Limpar pedido', 'Remover cliente e itens deste pedido?', { ok: 'Limpar', perigo: true })) { venda = novaVendaDraft(); salvarRascunho(); renderPage(); } };
+
+  renderSegs(); renderParcelas(); refreshVenda();
+}
+function renderSegs() {
+  $$('#descTipo button').forEach(b => b.classList.toggle('on', b.dataset.t === venda.descontoTipo));
+  $$('#entTipo button').forEach(b => b.classList.toggle('on', b.dataset.t === venda.entregaTipo));
+  $('#wrapEnt').classList.toggle('hidden', venda.entregaTipo !== 'entrega');
+}
+function renderParcelas() {
+  const t = calcTotais(venda).total, max = +cfg().maxParcelas || 12;
+  const pode = PARCELAVEL.includes(venda.pagamento);
+  $('#wrapParc').classList.toggle('hidden', !pode);
+  $('#vParc').innerHTML = Array.from({ length: max }, (_, i) => i + 1)
+    .map(n => `<option value="${n}" ${n === venda.parcelas ? 'selected' : ''}>${n}x ${t ? 'de ' + brl(t / n) : ''}</option>`).join('');
+}
+function refreshVenda() {
+  if (!$('#pdvGrid')) return;
+  renderCats(); renderGrid(); renderCliente(); renderItens(); renderTotais();
+}
+function renderCats() {
+  const ativos = list('produtos').filter(p => p.ativo !== false);
+  const usadas = CATEGORIAS.filter(c => ativos.some(p => p.categoria === c.id));
+  $('#pdvCats').innerHTML = [{ id: 'todos', nome: 'Todos' }, ...usadas]
+    .map(c => `<button class="chip ${pdvCat === c.id ? 'on' : ''}" data-c="${c.id}">${c.nome}</button>`).join('');
+  $$('#pdvCats .chip').forEach(b => b.onclick = () => { pdvCat = b.dataset.c; renderCats(); renderGrid(); });
+}
+const stockTag = p => {
+  const e = Number(p.estoque) || 0, min = Number(p.estoqueMin) || 0;
+  const cls = e <= 0 ? 'zero' : e <= min ? 'low' : 'ok';
+  return `<span class="tag ${cls}">${e} un</span>`;
+};
+function filtraProdutos(cat, busca) {
+  const q = norm(busca);
+  return list('produtos')
+    .filter(p => (cat === 'todos' || p.categoria === cat) && (!q || norm(`${p.nome} ${p.medida} ${p.marca} ${catNome(p.categoria)}`).includes(q)))
+    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+function renderGrid() {
+  const prods = filtraProdutos(pdvCat, pdvBusca).filter(p => p.ativo !== false);
+  $('#pdvGrid').innerHTML = prods.length ? prods.map(p => `
+    <button class="prod" data-add="${p.id}">
+      <span class="cat">${catNome(p.categoria)}</span>
+      <b>${esc(p.nome)}</b>
+      <span class="med">${esc([p.medida, p.marca].filter(Boolean).join(' · '))}</span>
+      <div class="prod-foot"><span class="preco">${brl(p.preco)}</span>${stockTag(p)}</div>
+    </button>`).join('')
+    : `<div class="empty" style="grid-column:1/-1">Nenhum produto encontrado.<br><a href="#estoque">Cadastrar produtos no Estoque</a>
+       ${!list('produtos').length ? `<br><br><button class="btn primary" id="pdvSeed">${ico('plus')} Criar produtos de exemplo para testar</button>` : ''}</div>`;
+  $$('#pdvGrid [data-add]').forEach(b => b.onclick = () => addItem(b.dataset.add));
+  const sd = $('#pdvSeed'); if (sd) sd.onclick = () => { seedProdutos(); toast('Produtos de exemplo criados.', 'ok'); };
+}
+function addItem(pid) {
+  const p = Store.data.produtos[pid];
+  if (!p) return;
+  const it = venda.itens.find(i => i.produtoId === pid);
+  const qtdNova = (it ? it.qtd : 0) + 1;
+  if (qtdNova > (Number(p.estoque) || 0)) toast(`Atenção: estoque de "${p.nome}" é ${p.estoque || 0} un. Item adicionado mesmo assim (encomenda).`, 'aviso');
+  if (it) it.qtd = qtdNova;
+  else venda.itens.push({ produtoId: pid, nome: p.nome, categoria: p.categoria, medida: p.medida || '', qtd: 1, preco: Number(p.preco) || 0 });
+  salvarRascunho(); renderItens(); renderTotais();
+}
+function renderItens() {
+  const box = $('#pdvItens');
+  if (!venda.itens.length) { box.innerHTML = `<div class="empty small" style="padding:14px">Clique nos produtos para adicionar ao pedido.</div>`; return; }
+  box.innerHTML = venda.itens.map((i, idx) => `
+    <div class="item">
+      <div class="item-info"><b>${esc(i.nome)}</b><small>${esc([catNome(i.categoria), i.medida].filter(Boolean).join(' · '))}</small></div>
+      <button class="x" data-rm="${idx}" title="Remover">${ico('x')}</button>
+      <div class="item-ctrl">
+        <div class="qty"><button data-q="-1" data-i="${idx}">−</button><input data-qi="${idx}" value="${i.qtd}" inputmode="numeric"><button data-q="1" data-i="${idx}">+</button></div>
+        <input class="preco-in" data-pi="${idx}" value="${money(i.preco)}" inputmode="decimal" title="Preço unitário">
+        <span class="item-total">${brl(i.qtd * i.preco)}</span>
+      </div>
+    </div>`).join('');
+  const done = () => { salvarRascunho(); renderItens(); renderTotais(); };
+  $$('[data-q]', box).forEach(b => b.onclick = () => { const i = venda.itens[b.dataset.i]; i.qtd = Math.max(1, i.qtd + +b.dataset.q); done(); });
+  $$('[data-qi]', box).forEach(inp => inp.onchange = () => { venda.itens[inp.dataset.qi].qtd = Math.max(1, parseInt(inp.value) || 1); done(); });
+  $$('[data-pi]', box).forEach(inp => inp.onchange = () => { venda.itens[inp.dataset.pi].preco = parseMoney(inp.value); done(); });
+  $$('[data-rm]', box).forEach(b => b.onclick = () => { venda.itens.splice(+b.dataset.rm, 1); done(); });
+}
+function renderTotais() {
+  const t = calcTotais(venda);
+  $('#pdvTotais').innerHTML = `
+    <div><span>Subtotal</span><span>${brl(t.subtotal)}</span></div>
+    ${t.descontoValor ? `<div><span>Desconto</span><span>− ${brl(t.descontoValor)}</span></div>` : ''}
+    ${venda.frete ? `<div><span>Frete / montagem</span><span>${brl(venda.frete)}</span></div>` : ''}
+    <div class="tot"><span>Total</span><span>${brl(t.total)}</span></div>
+    ${venda.parcelas > 1 ? `<div class="small muted"><span>${venda.parcelas}x de</span><span>${brl(t.total / venda.parcelas)}</span></div>` : ''}`;
+  // atualiza valores das parcelas sem perder a seleção
+  const sel = $('#vParc');
+  if (sel) $$('option', sel).forEach(o => o.textContent = `${o.value}x ${t.total ? 'de ' + brl(t.total / o.value) : ''}`);
+}
+const enderecoCliente = c => c ? [c.endereco, c.bairro, c.cidade].filter(Boolean).join(', ') : '';
+
+function renderCliente() {
+  const box = $('#pdvCliente');
+  const c = Store.data.clientes[venda.clienteId];
+  if (c) {
+    box.innerHTML = `<div class="cli-box"><div class="avatar">${esc(c.nome[0] || '?').toUpperCase()}</div>
+      <div><b>${esc(c.nome)}</b><span class="small muted">${esc(fmtPhone(c.telefone) || 'sem telefone')}</span></div><span class="sp"></span>
+      <button class="btn sm" id="cliEdit" title="Editar cadastro">${ico('edit')}</button><button class="btn sm" id="cliTroca">Trocar</button></div>`;
+    $('#cliTroca').onclick = () => { venda.clienteId = null; salvarRascunho(); renderCliente(); setTimeout(() => $('#cliBusca')?.focus(), 30); };
+    $('#cliEdit').onclick = () => modalCliente(c.id);
+    return;
+  }
+  box.innerHTML = `<div class="row" style="flex-wrap:nowrap">
+      <div class="drop search">${ico('search')}<input class="in" id="cliBusca" placeholder="Nome, telefone ou CPF" autocomplete="off"><div class="drop-list hidden" id="cliRes"></div></div>
+      <button class="btn" id="cliNovo">${ico('plus')} Novo</button></div>`;
+  const inp = $('#cliBusca'), res = $('#cliRes');
+  inp.oninput = () => {
+    const q = norm(inp.value), qd = digits(inp.value);
+    if (!q) { res.classList.add('hidden'); return; }
+    const achados = list('clientes').filter(c => norm(c.nome).includes(q) || (qd.length >= 3 && (digits(c.telefone).includes(qd) || digits(c.cpf).includes(qd)))).slice(0, 8);
+    res.innerHTML = achados.map(c => `<button data-cli="${c.id}"><b>${esc(c.nome)}</b> <span class="small muted">${esc(fmtPhone(c.telefone))}</span></button>`).join('')
+      + `<button data-novo="1">${ico('plus')} Cadastrar “${esc(inp.value)}”</button>`;
+    res.classList.remove('hidden');
+    $$('[data-cli]', res).forEach(b => b.onclick = () => selecionarCliente(b.dataset.cli));
+    $('[data-novo]', res).onclick = () => modalCliente(null, { nomeInicial: digits(inp.value).length >= 8 ? '' : inp.value, telInicial: digits(inp.value).length >= 8 ? inp.value : '', aoSalvar: selecionarCliente });
+  };
+  inp.onblur = () => setTimeout(() => res.classList.add('hidden'), 200);
+  $('#cliNovo').onclick = () => modalCliente(null, { aoSalvar: selecionarCliente });
+}
+function selecionarCliente(id) {
+  venda.clienteId = id;
+  if (venda.entregaTipo === 'entrega' && !venda.entregaEndereco) venda.entregaEndereco = enderecoCliente(Store.data.clientes[id]);
+  salvarRascunho();
+  if ($('#vEntEnd')) $('#vEntEnd').value = venda.entregaEndereco;
+  renderCliente();
+}
+
+let finalizando = false;
+function finalizarVenda() {
+  if (finalizando) return;
+  const cli = Store.data.clientes[venda.clienteId];
+  if (!cli) return toast('Selecione ou cadastre o cliente.', 'erro');
+  if (!venda.itens.length) return toast('Adicione pelo menos um produto.', 'erro');
+  if (venda.entregaTipo === 'entrega' && !venda.entregaEndereco.trim()) return toast('Informe o endereço de entrega.', 'erro');
+  finalizando = true;
+  const t = calcTotais(venda), agora = Date.now();
+  const doc = {
+    numero: numeroVenda(agora), criadoEm: agora,
+    cliente: { id: cli.id, nome: cli.nome, telefone: cli.telefone || '', cpf: cli.cpf || '', endereco: cli.endereco || '', bairro: cli.bairro || '', cidade: cli.cidade || '' },
+    itens: venda.itens.map(i => ({ ...i })),
+    subtotal: t.subtotal, desconto: t.descontoValor, frete: venda.frete || 0, total: t.total,
+    pagamento: venda.pagamento, parcelas: PARCELAVEL.includes(venda.pagamento) ? venda.parcelas : 1,
+    entrega: { tipo: venda.entregaTipo, data: venda.entregaTipo === 'entrega' ? venda.entregaData : '', endereco: venda.entregaTipo === 'entrega' ? venda.entregaEndereco : '' },
+    vendedor: venda.vendedor || '', obs: venda.obs || '',
+    status: 'finalizada', whatsStatus: 'nao_enviado', whatsNumero: ''
+  };
+  const id = save('vendas', doc);
+  // baixa no estoque + histórico
+  doc.itens.forEach(i => {
+    if (!Store.data.produtos[i.produtoId]) return;
+    inc('produtos', i.produtoId, 'estoque', -i.qtd);
+    save('movimentos', { produtoId: i.produtoId, produtoNome: `${i.nome}${i.medida ? ' · ' + i.medida : ''}`, tipo: 'venda', qtd: -i.qtd, obs: `Venda ${doc.numero} · ${cli.nome}`, vendaId: id });
+  });
+  if (venda.vendedor) localStorage.setItem('db_vendedor', venda.vendedor);
+  venda = novaVendaDraft(); salvarRascunho();
+  finalizando = false;
+  renderPage();
+  modalVendaFinalizada(id);
+}
+
+function modalVendaFinalizada(id) {
+  const v = Store.data.vendas[id];
+  const m = openModal(`${mHead('')}<div class="m-body" style="text-align:center;padding-top:0">
+    <div class="done-ico">${ico('check')}</div>
+    <h2 style="color:var(--roxo)">Atendimento finalizado!</h2>
+    <p class="muted">Pedido nº <b>${v.numero}</b> · ${esc(v.cliente.nome)}</p>
+    <p style="font-size:26px;font-weight:700;color:var(--roxo);margin:6px 0">${brl(v.total)}</p>
+    ${!navigator.onLine ? `<p class="note">Você está sem internet. A venda já está salva. O WhatsApp pode ficar guardado para enviar depois.</p>` : ''}
+    <div class="actions">
+      <button class="btn dark" id="fPdf">${ico('pdf')} Salvar PDF</button>
+      <button class="btn whats" id="fWa">${ico('whats')} Enviar no WhatsApp</button>
+      <button class="btn" id="fPrint">${ico('print')} Imprimir</button>
+      <button class="btn primary" data-close>${ico('plus')} Novo atendimento</button>
+    </div></div>`);
+  $('#fPdf', m).onclick = () => salvarPDF(Store.data.vendas[id]);
+  $('#fPrint', m).onclick = () => imprimir(Store.data.vendas[id]);
+  $('#fWa', m).onclick = () => modalWhats(id);
+}
+
+/* =========================================================
+   PDF · IMPRESSÃO · WHATSAPP
+   ========================================================= */
+const pagTextoBase = v => v.parcelas > 1 ? `${v.pagamento} · ${v.parcelas}x de ${brl(v.total / v.parcelas)}` : v.pagamento;
+const pagTexto = pagTextoBase;
+const nomeArquivo = v => `Pedido-${v.numero}-${norm(v.cliente.nome).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.pdf`;
+
+function gerarPDF(v) {
+  // a fonte padrão do PDF não tem alguns símbolos: troca espaço especial e sinal de menos
+  const brl = n => brlTexto(n).replace(/\u00a0/g, ' ');
+  const pagTexto = v => pagTextoBase(v).replace(/\u00a0/g, ' ');
+  const c = cfg();
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const W = 210, M = 14;
+  const ROXO = [47, 30, 85], AZUL = [30, 155, 224], CINZA = [107, 102, 128], FUNDO = [244, 242, 249];
+
+  // Cabeçalho
+  doc.setFillColor(...ROXO); doc.rect(0, 0, W, 38, 'F');
+  if (LOGO) doc.addImage(LOGO, 'JPEG', M, 5, 28, 28);
+  const tx = LOGO ? M + 33 : M;
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text(c.nome, tx, 14);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+  [[c.endereco, c.cidade].filter(Boolean).join(' - '),
+  [c.telefone && 'Tel./WhatsApp: ' + c.telefone, c.instagram].filter(Boolean).join('   ·   '),
+  c.cnpj && 'CNPJ: ' + c.cnpj].filter(Boolean).forEach((l, i) => doc.text(l, tx, 20 + i * 4.5));
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text('PEDIDO DE VENDA', W - M, 13, { align: 'right' });
+  doc.setFontSize(14); doc.text('Nº ' + v.numero, W - M, 20.5, { align: 'right' });
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text(fmtDateTime(v.criadoEm), W - M, 26.5, { align: 'right' });
+
+  // Cliente
+  let y = 45;
+  const titulo = (t, x, yy) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...CINZA); doc.text(t, x, yy); };
+  const campo = (rot, val, x, yy, w) => {
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...CINZA); doc.text(rot, x, yy);
+    doc.setFontSize(10); doc.setTextColor(31, 26, 46); doc.text(doc.splitTextToSize(val || '—', w)[0], x, yy + 4.5);
+  };
+  doc.setFillColor(...FUNDO); doc.roundedRect(M, y, W - 2 * M, 30, 2.5, 2.5, 'F');
+  titulo('CLIENTE', M + 5, y + 6);
+  const cl = v.cliente, colW = (W - 2 * M - 10) / 3;
+  campo('Nome', cl.nome, M + 5, y + 12, colW * 2 - 4);
+  campo('Telefone', fmtPhone(cl.telefone), M + 5 + colW * 2, y + 12, colW - 4);
+  campo('Endereço', [cl.endereco, cl.bairro].filter(Boolean).join(', '), M + 5, y + 22, colW * 2 - 4);
+  campo(cl.cpf ? 'CPF' : 'Cidade', cl.cpf || cl.cidade, M + 5 + colW * 2, y + 22, colW - 4);
+  y += 36;
+
+  // Itens
+  doc.autoTable({
+    startY: y, margin: { left: M, right: M },
+    head: [['Produto', 'Medida', 'Qtd', 'Valor unit.', 'Total']],
+    body: v.itens.map(i => [`${i.nome}\n${catNome(i.categoria)}`, i.medida || '—', i.qtd, brl(i.preco), brl(i.qtd * i.preco)]),
+    theme: 'plain',
+    styles: { font: 'helvetica', fontSize: 9.5, cellPadding: { top: 3, bottom: 3, left: 3, right: 3 }, textColor: [31, 26, 46], lineColor: [227, 223, 238], lineWidth: { bottom: 0.2 } },
+    headStyles: { fillColor: AZUL, textColor: 255, fontStyle: 'bold', fontSize: 9 },
+    columnStyles: { 0: { cellWidth: 78 }, 2: { halign: 'center', cellWidth: 14 }, 3: { halign: 'right', cellWidth: 30 }, 4: { halign: 'right', cellWidth: 30, fontStyle: 'bold' } },
+    didParseCell: d => { if (d.section === 'head' && d.column.index >= 2) d.cell.styles.halign = d.column.index === 2 ? 'center' : 'right'; }
+  });
+  y = doc.lastAutoTable.finalY + 6;
+  if (y > 225) { doc.addPage(); y = 20; }
+
+  // Totais (direita)
+  const bx = W - M - 72, linhasTot = [['Subtotal', brl(v.subtotal)]];
+  if (v.desconto) linhasTot.push(['Desconto', '- ' + brl(v.desconto)]);
+  if (v.frete) linhasTot.push(['Frete / montagem', brl(v.frete)]);
+  let ty = y;
+  doc.setFontSize(9.5);
+  linhasTot.forEach(([a, b]) => { doc.setFont('helvetica', 'normal'); doc.setTextColor(...CINZA); doc.text(a, bx + 4, ty + 4); doc.setTextColor(31, 26, 46); doc.text(b, W - M - 4, ty + 4, { align: 'right' }); ty += 6; });
+  doc.setFillColor(...ROXO); doc.roundedRect(bx, ty, 72, 11, 2, 2, 'F');
+  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('TOTAL', bx + 4, ty + 7.3);
+  doc.setFontSize(13); doc.text(brl(v.total), W - M - 4, ty + 7.5, { align: 'right' });
+  ty += 15;
+
+  // Pagamento / entrega (esquerda)
+  let ly = y;
+  const info = (rot, val) => {
+    titulo(rot, M, ly + 3);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(31, 26, 46);
+    const ls = doc.splitTextToSize(val, bx - M - 8);
+    doc.text(ls, M, ly + 8); ly += 9 + ls.length * 4.6;
+  };
+  info('PAGAMENTO', pagTexto(v));
+  info('ENTREGA', v.entrega.tipo === 'entrega' ? `${v.entrega.data ? fmtISO(v.entrega.data) : 'Data a combinar'} · ${v.entrega.endereco}` : 'Retirada na loja');
+  if (v.vendedor) info('VENDEDOR', v.vendedor);
+  y = Math.max(ly, ty) + 2;
+  if (v.obs) {
+    titulo('OBSERVAÇÕES', M, y + 3);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(31, 26, 46);
+    const ls = doc.splitTextToSize(v.obs, W - 2 * M); doc.text(ls, M, y + 8); y += 10 + ls.length * 4.6;
+  }
+
+  // Assinaturas
+  const sy = Math.max(y + 22, 262);
+  if (sy > 280) { doc.addPage(); }
+  const syy = sy > 280 ? 40 : sy;
+  doc.setDrawColor(...CINZA); doc.setLineWidth(0.3);
+  doc.line(M, syy, M + 80, syy); doc.line(W - M - 80, syy, W - M, syy);
+  doc.setFontSize(8); doc.setTextColor(...CINZA); doc.setFont('helvetica', 'normal');
+  doc.text('Assinatura do cliente', M + 40, syy + 4, { align: 'center' });
+  doc.text('Recebido em ____/____/______', W - M - 40, syy + 4, { align: 'center' });
+
+  // Rodapé em todas as páginas
+  const n = doc.getNumberOfPages();
+  for (let p = 1; p <= n; p++) {
+    doc.setPage(p);
+    doc.setFillColor(...AZUL); doc.rect(0, 291, W, 6, 'F');
+    doc.setFontSize(7.5); doc.setTextColor(...CINZA);
+    doc.text(doc.splitTextToSize(c.rodapePdf || '', W - 2 * M), W / 2, 284, { align: 'center' });
+    if (v.status === 'cancelada') {
+      doc.saveGraphicsState(); doc.setGState(new doc.GState({ opacity: 0.15 }));
+      doc.setTextColor(224, 71, 91); doc.setFont('helvetica', 'bold'); doc.setFontSize(80);
+      doc.text('CANCELADA', W / 2, 170, { align: 'center', angle: 30 });
+      doc.restoreGraphicsState();
+    }
+  }
+  return doc;
+}
+function salvarPDF(v) { gerarPDF(v).save(nomeArquivo(v)); toast('PDF salvo na pasta Downloads.', 'ok'); }
+function imprimir(v) {
+  const doc = gerarPDF(v);
+  doc.autoPrint();
+  const w = window.open(doc.output('bloburl'), '_blank');
+  if (!w) { // bloqueador de pop-up: imprime por um iframe escondido
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;width:0;height:0;border:0';
+    f.src = doc.output('bloburl');
+    f.onload = () => f.contentWindow.print();
+    document.body.appendChild(f);
+  }
+}
+
+function textoWhats(v) {
+  const c = cfg(), L = [];
+  const primeiro = (v.cliente.nome || '').trim().split(' ')[0];
+  L.push(`*${c.nome.toUpperCase()}*`);
+  L.push(`Olá${primeiro ? ', ' + primeiro : ''}! ${c.msgWhats}`);
+  L.push('');
+  L.push(`*Pedido nº ${v.numero}*`);
+  L.push(`Data: ${fmtDateTime(v.criadoEm)}`);
+  L.push('');
+  L.push('*Itens:*');
+  v.itens.forEach(i => L.push(`• ${i.qtd}x ${i.nome}${i.medida ? ' (' + i.medida + ')' : ''}: ${brl(i.qtd * i.preco)}`));
+  L.push('');
+  L.push(`Subtotal: ${brl(v.subtotal)}`);
+  if (v.desconto) L.push(`Desconto: - ${brl(v.desconto)}`);
+  if (v.frete) L.push(`Frete/montagem: ${brl(v.frete)}`);
+  L.push(`*Total: ${brl(v.total)}*`);
+  L.push(`Pagamento: ${pagTexto(v)}`);
+  L.push('');
+  L.push(v.entrega.tipo === 'entrega' ? `*Entrega:* ${v.entrega.data ? fmtISO(v.entrega.data) : 'data a combinar'} - ${v.entrega.endereco}` : '*Retirada na loja*');
+  if (v.obs) L.push(`Obs.: ${v.obs}`);
+  if (v.status === 'cancelada') L.push('', '*PEDIDO CANCELADO*');
+  L.push('');
+  L.push('O PDF do pedido segue anexo.');
+  L.push(c.rodapeWhats);
+  return L.join('\n').replace(/ /g, ' ');
+}
+function urlWhats(num, texto) {
+  const t = encodeURIComponent(texto);
+  if (isMobile) return `https://api.whatsapp.com/send?phone=${num}&text=${t}`;
+  if (cfg().whatsAbrir === 'app') return `whatsapp://send?phone=${num}&text=${t}`;
+  return `https://web.whatsapp.com/send?phone=${num}&text=${t}`;
+}
+const vendasPendentes = () => list('vendas').filter(v => v.whatsStatus === 'pendente' && v.status !== 'cancelada');
+
+function modalWhats(id) {
+  const v = Store.data.vendas[id];
+  const cli = Store.data.clientes[v.cliente.id] || v.cliente;
+  const telCad = cli.telefone || '';
+  const salvo = v.whatsNumero && waPhone(telCad) !== v.whatsNumero ? fmtPhone(v.whatsNumero) : '';
+  const usarOutro = !telCad || !!salvo;
+  const podeCompartilhar = !!(navigator.canShare && navigator.canShare({ files: [new File([''], 'a.pdf', { type: 'application/pdf' })] }));
+  const m = openModal(`${mHead(`${ico('whats')} Enviar no WhatsApp`)}<div class="m-body">
+    <p class="small muted" style="margin-bottom:10px">Pedido nº ${v.numero} · ${esc(v.cliente.nome)} · <b>${brl(v.total)}</b></p>
+    <label class="opt"><input type="radio" name="waNum" value="cad" ${!usarOutro ? 'checked' : ''} ${!telCad ? 'disabled' : ''}>
+      <div><b>Número do cadastro</b><br><span class="muted">${telCad ? esc(fmtPhone(telCad)) : 'Cliente sem telefone cadastrado'}</span></div></label>
+    <label class="opt"><input type="radio" name="waNum" value="outro" ${usarOutro ? 'checked' : ''}>
+      <div style="flex:1"><b>Outro número</b>
+        <input class="in" id="waOutro" data-phone placeholder="(14) 99999-9999" value="${esc(salvo)}" inputmode="tel">
+        <label class="small muted row" style="margin-top:6px;gap:6px"><input type="checkbox" id="waAtualiza"> Salvar este número no cadastro do cliente</label>
+      </div></label>
+    <label class="f" style="margin-top:6px">Mensagem (pode editar)<textarea class="in" id="waTexto" rows="9">${esc(v.whatsTexto || textoWhats(v))}</textarea></label>
+    <p class="note blue small" style="margin-top:10px" id="waDica"></p>
+  </div>
+  <div class="m-foot">
+    ${podeCompartilhar ? `<button class="btn" id="waShare">${ico('share')} Compartilhar PDF</button>` : ''}
+    <button class="btn whats" id="waEnviar"></button>
+  </div>`);
+  const online = () => navigator.onLine;
+  const atualizaBotao = () => {
+    $('#waEnviar', m).innerHTML = online() ? `${ico('whats')} Abrir WhatsApp` : `${ico('clock')} Guardar para enviar depois`;
+    $('#waDica', m).textContent = online()
+      ? 'O PDF será baixado e a conversa abrirá com a mensagem pronta. No WhatsApp, arraste o PDF para a conversa (ou clique no clipe) e envie.'
+      : 'Sem internet: a venda fica em “Aguardando WhatsApp”. Quando a internet voltar, abra Vendas e envie com um clique.';
+  };
+  atualizaBotao();
+  const outro = $('#waOutro', m);
+  outro.onfocus = () => { $('input[value=outro]', m).checked = true; };
+  const numeroEscolhido = () => $('input[name=waNum]:checked', m)?.value === 'cad' ? telCad : outro.value;
+
+  const registrar = (status) => {
+    const num = waPhone(numeroEscolhido());
+    const patch = { id, whatsStatus: status, whatsNumero: num, whatsTexto: $('#waTexto', m).value };
+    if (status === 'enviado') patch.whatsEnviadoEm = Date.now();
+    save('vendas', patch);
+    if ($('#waAtualiza', m).checked && $('input[value=outro]', m).checked && Store.data.clientes[v.cliente.id]) save('clientes', { id: v.cliente.id, telefone: fmtPhone(outro.value) });
+  };
+  const valida = () => {
+    const num = waPhone(numeroEscolhido());
+    if (num.length < 12 || num.length > 13) { toast('Informe um número de WhatsApp válido com DDD.', 'erro'); outro.focus(); return null; }
+    return num;
+  };
+
+  $('#waEnviar', m).onclick = () => {
+    const num = valida(); if (!num) return;
+    const texto = $('#waTexto', m).value;
+    if (!online()) { registrar('pendente'); closeModal(); toast('Guardado em “Aguardando WhatsApp”. Envie quando a internet voltar.', 'aviso'); return; }
+    // link comum (funciona também em navegadores que bloqueiam pop-up)
+    const a = document.createElement('a'); a.href = urlWhats(num, texto); a.target = isMobile ? '_blank' : 'whatsapp'; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+    gerarPDF(Store.data.vendas[id]).save(nomeArquivo(v));
+    registrar('enviado');
+    closeModal();
+    toast('PDF baixado. Arraste o arquivo para a conversa do WhatsApp e envie.', 'ok');
+  };
+  if (podeCompartilhar) $('#waShare', m).onclick = async () => {
+    const num = valida(); if (!num) return;
+    const vv = Store.data.vendas[id];
+    const file = new File([gerarPDF(vv).output('blob')], nomeArquivo(vv), { type: 'application/pdf' });
+    try {
+      await navigator.share({ files: [file], text: $('#waTexto', m).value });
+      registrar('enviado'); closeModal();
+    } catch (e) { if (e.name !== 'AbortError') toast('Não foi possível compartilhar: ' + e.message, 'erro'); }
+  };
+}
+
+/* =========================================================
+   TELA: VENDAS
+   ========================================================= */
+let fVendas = { busca: '', periodo: '30', status: 'todas' };
+function pgVendas(el, params) {
+  if (params.get('f') === 'pendente') fVendas.status = 'pendente';
+  el.innerHTML = `
+    <div class="kpis" id="vKpis"></div>
+    <div class="card">
+      <div class="row">
+        <div class="search">${ico('search')}<input class="in" id="vBusca" placeholder="Cliente, telefone ou nº do pedido" value="${esc(fVendas.busca)}"></div>
+        <select class="in" id="vPeriodo" style="width:auto">
+          ${[['hoje', 'Hoje'], ['7', 'Últimos 7 dias'], ['30', 'Últimos 30 dias'], ['mes', 'Este mês'], ['todos', 'Todo o período']].map(([v, t]) => `<option value="${v}" ${fVendas.periodo === v ? 'selected' : ''}>${t}</option>`).join('')}
+        </select>
+      </div>
+      <div class="chips" id="vStatus"></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Pedido</th><th>Data</th><th>Cliente</th><th class="hide-sm">Pagamento</th><th class="num">Total</th><th>WhatsApp</th></tr></thead><tbody id="vLista"></tbody></table></div>
+    </div>`;
+  $('#vBusca').oninput = e => { fVendas.busca = e.target.value; refreshVendas(); };
+  $('#vPeriodo').onchange = e => { fVendas.periodo = e.target.value; refreshVendas(); };
+  refreshVendas();
+}
+function filtraPeriodo(v) {
+  const d = new Date(), hoje = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  switch (fVendas.periodo) {
+    case 'hoje': return v.criadoEm >= hoje;
+    case '7': return v.criadoEm >= hoje - 6 * 864e5;
+    case '30': return v.criadoEm >= hoje - 29 * 864e5;
+    case 'mes': return v.criadoEm >= new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+    default: return true;
+  }
+}
+const whatsTag = v => v.status === 'cancelada' ? '<span class="tag zero">Cancelada</span>'
+  : v.whatsStatus === 'enviado' ? '<span class="tag ok">Enviado</span>'
+    : v.whatsStatus === 'pendente' ? '<span class="tag yellow">Aguardando</span>' : '<span class="tag">Não enviado</span>';
+function refreshVendas() {
+  if (!$('#vLista')) return;
+  const pend = vendasPendentes().length;
+  $('#vStatus').innerHTML = [['todas', 'Todas'], ['pendente', `Aguardando WhatsApp${pend ? ' (' + pend + ')' : ''}`], ['nao_enviado', 'Não enviadas'], ['cancelada', 'Canceladas']]
+    .map(([k, t]) => `<button class="chip ${fVendas.status === k ? 'on' : ''}" data-s="${k}">${t}</button>`).join('');
+  $$('#vStatus .chip').forEach(b => b.onclick = () => { fVendas.status = b.dataset.s; refreshVendas(); });
+
+  const q = norm(fVendas.busca), qd = digits(fVendas.busca);
+  const base = list('vendas').filter(filtraPeriodo).filter(v => !q || norm(v.cliente.nome).includes(q) || v.numero.includes(fVendas.busca.trim()) || (qd.length >= 4 && digits(v.cliente.telefone).includes(qd)));
+  const vs = base.filter(v => fVendas.status === 'todas' ? true
+    : fVendas.status === 'cancelada' ? v.status === 'cancelada'
+      : v.status !== 'cancelada' && v.whatsStatus === fVendas.status).sort((a, b) => b.criadoEm - a.criadoEm);
+  const validas = base.filter(v => v.status !== 'cancelada');
+  const total = validas.reduce((s, v) => s + v.total, 0);
+  const pecas = validas.reduce((s, v) => s + v.itens.reduce((a, i) => a + i.qtd, 0), 0);
+  $('#vKpis').innerHTML = `
+    <div class="kpi"><small>Vendas no período</small><b>${validas.length}</b></div>
+    <div class="kpi"><small>Faturamento</small><b>${brl(total)}</b></div>
+    <div class="kpi"><small>Ticket médio</small><b>${brl(validas.length ? total / validas.length : 0)}</b></div>
+    <div class="kpi"><small>Peças vendidas</small><b>${pecas}</b></div>`;
+  $('#vLista').innerHTML = vs.length ? vs.map(v => `
+    <tr class="click" data-v="${v.id}">
+      <td class="b">${v.numero}</td><td>${fmtDateTime(v.criadoEm)}</td>
+      <td>${esc(v.cliente.nome)}<br><span class="small muted">${v.itens.length} item(ns)</span></td>
+      <td class="hide-sm small">${esc(pagTexto(v))}</td>
+      <td class="num b">${brl(v.total)}</td><td>${whatsTag(v)}</td>
+    </tr>`).join('') : `<tr><td colspan="6" class="empty">Nenhuma venda encontrada.</td></tr>`;
+  $$('#vLista [data-v]').forEach(r => r.onclick = () => modalVenda(r.dataset.v));
+}
+
+function modalVenda(id) {
+  const v = Store.data.vendas[id];
+  const cancelada = v.status === 'cancelada';
+  const m = openModal(`${mHead(`Pedido nº ${v.numero}`)}<div class="m-body">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px"><span class="muted">${fmtDateTime(v.criadoEm)}${v.vendedor ? ' · ' + esc(v.vendedor) : ''}</span>${whatsTag(v)}</div>
+    <div class="cli-box" style="margin-bottom:12px"><div class="avatar">${esc(v.cliente.nome[0] || '?').toUpperCase()}</div><div><b>${esc(v.cliente.nome)}</b><span class="small muted">${esc(fmtPhone(v.cliente.telefone))}</span></div></div>
+    <table class="tbl"><thead><tr><th>Produto</th><th class="num">Qtd</th><th class="num">Unit.</th><th class="num">Total</th></tr></thead><tbody>
+      ${v.itens.map(i => `<tr><td>${esc(i.nome)}<br><span class="small muted">${esc([catNome(i.categoria), i.medida].filter(Boolean).join(' · '))}</span></td><td class="num">${i.qtd}</td><td class="num">${brl(i.preco)}</td><td class="num b">${brl(i.qtd * i.preco)}</td></tr>`).join('')}
+    </tbody></table>
+    <div class="totais">
+      <div><span>Subtotal</span><span>${brl(v.subtotal)}</span></div>
+      ${v.desconto ? `<div><span>Desconto</span><span>− ${brl(v.desconto)}</span></div>` : ''}
+      ${v.frete ? `<div><span>Frete / montagem</span><span>${brl(v.frete)}</span></div>` : ''}
+      <div class="tot"><span>Total</span><span>${brl(v.total)}</span></div>
+    </div>
+    <p><b>Pagamento:</b> ${esc(pagTexto(v))}</p>
+    <p><b>Entrega:</b> ${v.entrega.tipo === 'entrega' ? `${v.entrega.data ? fmtISO(v.entrega.data) : 'a combinar'} · ${esc(v.entrega.endereco)}` : 'Retirada na loja'}</p>
+    ${v.obs ? `<p><b>Obs.:</b> ${esc(v.obs)}</p>` : ''}
+    ${v.whatsStatus === 'enviado' && v.whatsNumero ? `<p class="small muted" style="margin-top:6px">WhatsApp enviado para ${esc(fmtPhone(v.whatsNumero))} em ${fmtDateTime(v.whatsEnviadoEm || v.atualizadoEm)}</p>` : ''}
+  </div>
+  <div class="m-foot">
+    ${!cancelada ? `<button class="btn danger" id="mvCancel" style="margin-right:auto">${ico('trash')} Cancelar venda</button>` : ''}
+    <button class="btn" id="mvPrint">${ico('print')} Imprimir</button>
+    <button class="btn dark" id="mvPdf">${ico('pdf')} PDF</button>
+    <button class="btn whats" id="mvWa">${ico('whats')} WhatsApp</button>
+  </div>`, { lg: true });
+  $('#mvPdf', m).onclick = () => salvarPDF(Store.data.vendas[id]);
+  $('#mvPrint', m).onclick = () => imprimir(Store.data.vendas[id]);
+  $('#mvWa', m).onclick = () => modalWhats(id);
+  if (!cancelada) $('#mvCancel', m).onclick = async () => {
+    if (!await confirmar('Cancelar venda', `Cancelar o pedido nº ${v.numero}? Os produtos voltam para o estoque.`, { ok: 'Cancelar venda', perigo: true })) return;
+    save('vendas', { id, status: 'cancelada', canceladaEm: Date.now() });
+    v.itens.forEach(i => {
+      if (!Store.data.produtos[i.produtoId]) return;
+      inc('produtos', i.produtoId, 'estoque', i.qtd);
+      save('movimentos', { produtoId: i.produtoId, produtoNome: `${i.nome}${i.medida ? ' · ' + i.medida : ''}`, tipo: 'cancelamento', qtd: i.qtd, obs: `Cancelamento da venda ${v.numero}`, vendaId: id });
+    });
+    closeModal(); toast('Venda cancelada e estoque devolvido.', 'ok');
+  };
+}
+
+/* =========================================================
+   TELA: ESTOQUE
+   ========================================================= */
+let fEst = { busca: '', cat: 'todos', baixo: false };
+function pgEstoque(el) {
+  el.innerHTML = `
+    <div class="kpis" id="eKpis"></div>
+    <div class="card">
+      <div class="row">
+        <div class="search">${ico('search')}<input class="in" id="eBusca" placeholder="Buscar produto, medida ou marca" value="${esc(fEst.busca)}"></div>
+        <label class="row small" style="gap:6px"><input type="checkbox" id="eBaixo" ${fEst.baixo ? 'checked' : ''}> Só estoque baixo</label>
+        <button class="btn primary" id="eNovo">${ico('plus')} Novo produto</button>
+      </div>
+      <div class="chips" id="eCats"></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Produto</th><th class="hide-sm">Categoria</th><th class="num">Preço</th><th class="num">Estoque</th><th class="right">Atualizar estoque</th></tr></thead><tbody id="eLista"></tbody></table></div>
+    </div>
+    <div class="card" style="margin-top:16px"><h3>Últimas movimentações</h3>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Data</th><th>Produto</th><th>Tipo</th><th class="num">Qtd</th><th class="hide-sm">Observação</th></tr></thead><tbody id="eMov"></tbody></table></div>
+    </div>`;
+  $('#eBusca').oninput = e => { fEst.busca = e.target.value; refreshEstoque(); };
+  $('#eBaixo').onchange = e => { fEst.baixo = e.target.checked; refreshEstoque(); };
+  $('#eNovo').onclick = () => modalProduto(null);
+  refreshEstoque();
+}
+function refreshEstoque() {
+  if (!$('#eLista')) return;
+  const todos = list('produtos');
+  const baixos = todos.filter(p => p.ativo !== false && (Number(p.estoque) || 0) <= (Number(p.estoqueMin) || 0));
+  $('#eKpis').innerHTML = `
+    <div class="kpi"><small>Produtos cadastrados</small><b>${todos.length}</b></div>
+    <div class="kpi"><small>Peças em estoque</small><b>${todos.reduce((s, p) => s + Math.max(0, Number(p.estoque) || 0), 0)}</b></div>
+    <div class="kpi"><small>Valor em estoque (venda)</small><b>${brl(todos.reduce((s, p) => s + Math.max(0, Number(p.estoque) || 0) * (Number(p.preco) || 0), 0))}</b></div>
+    <div class="kpi"><small>Estoque baixo / zerado</small><b style="color:${baixos.length ? 'var(--laranja)' : 'var(--verde)'}">${baixos.length}</b></div>`;
+  $('#eCats').innerHTML = [{ id: 'todos', nome: 'Todos' }, ...CATEGORIAS].map(c => `<button class="chip ${fEst.cat === c.id ? 'on' : ''}" data-c="${c.id}">${c.nome}</button>`).join('');
+  $$('#eCats .chip').forEach(b => b.onclick = () => { fEst.cat = b.dataset.c; refreshEstoque(); });
+  let ps = filtraProdutos(fEst.cat, fEst.busca);
+  if (fEst.baixo) ps = ps.filter(p => baixos.includes(p));
+  $('#eLista').innerHTML = ps.length ? ps.map(p => `
+    <tr>
+      <td><a href="javascript:void 0" data-edit="${p.id}" class="b" style="color:var(--roxo);text-decoration:none">${esc(p.nome)}</a>${p.ativo === false ? ' <span class="tag">inativo</span>' : ''}<br><span class="small muted">${esc([p.medida, p.marca].filter(Boolean).join(' · '))}</span></td>
+      <td class="hide-sm">${catNome(p.categoria)}</td>
+      <td class="num">${brl(p.preco)}</td>
+      <td class="num">${stockTag(p)}</td>
+      <td class="right" style="white-space:nowrap">
+        <button class="btn sm icon" data-mv="-1" data-id="${p.id}" title="Tirar 1">−</button>
+        <button class="btn sm icon" data-mv="1" data-id="${p.id}" title="Somar 1">+</button>
+        <button class="btn sm" data-upd="${p.id}">Atualizar</button>
+      </td>
+    </tr>`).join('') : `<tr><td colspan="5" class="empty">Nenhum produto. ${!todos.length ? 'Clique em “Novo produto” ou carregue exemplos em Configurações.' : ''}</td></tr>`;
+  $$('#eLista [data-edit]').forEach(a => a.onclick = () => modalProduto(a.dataset.edit));
+  $$('#eLista [data-upd]').forEach(b => b.onclick = () => modalMovimento(b.dataset.upd));
+  $$('#eLista [data-mv]').forEach(b => b.onclick = () => movimentar(b.dataset.id, +b.dataset.mv, b.dataset.mv > 0 ? 'entrada' : 'saida', 'Ajuste rápido'));
+
+  const TIPOS = { venda: ['Venda', 'blue'], cancelamento: ['Cancelamento', 'yellow'], entrada: ['Entrada', 'ok'], saida: ['Saída', 'zero'], ajuste: ['Ajuste', ''], inicial: ['Cadastro', ''] };
+  const movs = list('movimentos').sort((a, b) => b.criadoEm - a.criadoEm).slice(0, 40);
+  $('#eMov').innerHTML = movs.length ? movs.map(mv => `<tr><td class="small">${fmtDateTime(mv.criadoEm)}</td><td>${esc(mv.produtoNome)}</td>
+    <td><span class="tag ${(TIPOS[mv.tipo] || [])[1] || ''}">${(TIPOS[mv.tipo] || [mv.tipo])[0]}</span></td>
+    <td class="num b" style="color:${mv.qtd < 0 ? 'var(--vermelho)' : 'var(--verde)'}">${mv.qtd > 0 ? '+' : ''}${mv.qtd}</td><td class="hide-sm small muted">${esc(mv.obs || '')}</td></tr>`).join('')
+    : `<tr><td colspan="5" class="empty">Sem movimentações ainda.</td></tr>`;
+}
+function movimentar(pid, qtd, tipo, obs) {
+  const p = Store.data.produtos[pid];
+  if (!p || !qtd) return;
+  inc('produtos', pid, 'estoque', qtd);
+  save('movimentos', { produtoId: pid, produtoNome: `${p.nome}${p.medida ? ' · ' + p.medida : ''}`, tipo, qtd, obs: obs || '' });
+}
+function modalMovimento(pid) {
+  const p = Store.data.produtos[pid];
+  let tipo = 'entrada';
+  const m = openModal(`${mHead('Atualizar estoque')}<div class="m-body">
+    <p><b>${esc(p.nome)}</b> <span class="muted">${esc(p.medida || '')}</span></p>
+    <p class="small muted" style="margin-bottom:12px">Estoque atual: <b>${p.estoque || 0} un</b></p>
+    <div class="seg" id="mvTipo" style="margin-bottom:12px"><button data-t="entrada" class="on">Entrada (+)</button><button data-t="saida">Saída (−)</button><button data-t="ajuste">Contagem (=)</button></div>
+    <div class="grid2">
+      <label class="f" id="mvLbl">Quantidade que chegou<input class="in" id="mvQtd" type="number" min="0" inputmode="numeric" autofocus></label>
+      <label class="f">Observação<input class="in" id="mvObs" placeholder="Nota fiscal, fornecedor, avaria…"></label>
+    </div>
+    <p class="note blue" style="margin-top:12px" id="mvPrev">Novo estoque: ${p.estoque || 0} un</p>
+  </div><div class="m-foot"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="mvOk">Salvar</button></div>`);
+  const atual = Number(p.estoque) || 0;
+  const delta = () => { const q = parseInt($('#mvQtd', m).value) || 0; return tipo === 'entrada' ? q : tipo === 'saida' ? -q : q - atual; };
+  const prev = () => { $('#mvPrev', m).textContent = `Novo estoque: ${atual + delta()} un`; };
+  $$('#mvTipo button', m).forEach(b => b.onclick = () => {
+    tipo = b.dataset.t; $$('#mvTipo button', m).forEach(x => x.classList.toggle('on', x === b));
+    $('#mvLbl', m).firstChild.textContent = { entrada: 'Quantidade que chegou', saida: 'Quantidade que saiu', ajuste: 'Quantidade contada na loja' }[tipo];
+    prev();
+  });
+  $('#mvQtd', m).oninput = prev;
+  $('#mvOk', m).onclick = () => {
+    if ($('#mvQtd', m).value === '') return toast('Informe a quantidade.', 'erro');
+    const d = delta();
+    if (!d) { closeModal(); return; }
+    movimentar(pid, d, tipo, $('#mvObs', m).value || (tipo === 'ajuste' ? `Contagem: ${atual} → ${atual + d}` : ''));
+    closeModal(); toast('Estoque atualizado.', 'ok');
+  };
+}
+function modalProduto(id) {
+  const p = id ? Store.data.produtos[id] : { categoria: fEst.cat !== 'todos' ? fEst.cat : 'colchao', ativo: true, estoque: 0, estoqueMin: 1 };
+  const m = openModal(`${mHead(id ? 'Editar produto' : 'Novo produto')}<div class="m-body">
+    <div class="grid2">
+      <label class="f">Categoria<select class="in" id="pCat">${CATEGORIAS.map(c => `<option value="${c.id}" ${c.id === p.categoria ? 'selected' : ''}>${c.nome}</option>`).join('')}</select></label>
+      <label class="f">Marca<input class="in" id="pMarca" value="${esc(p.marca || '')}" placeholder="Ex.: Ortobom"></label>
+    </div>
+    <label class="f" style="margin-top:10px">Nome do produto<input class="in" id="pNome" value="${esc(p.nome || '')}" placeholder="Ex.: Colchão Molas Ensacadas Pillow Top" autofocus></label>
+    <div class="grid2" style="margin-top:10px">
+      <label class="f">Medida / tamanho<input class="in" id="pMed" list="medidas" value="${esc(p.medida || '')}" placeholder="Ex.: Casal 138x188"></label>
+      <label class="f">Preço de venda (R$)<input class="in" id="pPreco" inputmode="decimal" value="${p.preco ? money(p.preco) : ''}" placeholder="0,00"></label>
+    </div>
+    <div class="grid3" style="margin-top:10px">
+      <label class="f">Custo (opcional)<input class="in" id="pCusto" inputmode="decimal" value="${p.custo ? money(p.custo) : ''}" placeholder="0,00"></label>
+      ${!id ? `<label class="f">Estoque inicial<input class="in" id="pEst" type="number" min="0" value="0"></label>` : `<label class="f">Estoque atual<input class="in" value="${p.estoque || 0}" disabled title="Use o botão Atualizar na lista"></label>`}
+      <label class="f">Avisar quando ≤<input class="in" id="pMin" type="number" min="0" value="${p.estoqueMin ?? 1}"></label>
+    </div>
+    <label class="row small" style="margin-top:12px;gap:6px"><input type="checkbox" id="pAtivo" ${p.ativo !== false ? 'checked' : ''}> Produto ativo (aparece na tela de venda)</label>
+    <datalist id="medidas">${MEDIDAS.map(x => `<option value="${x}">`).join('')}</datalist>
+  </div><div class="m-foot">
+    ${id ? `<button class="btn danger" id="pDel" style="margin-right:auto">${ico('trash')} Excluir</button>` : ''}
+    <button class="btn" data-close>Cancelar</button><button class="btn primary" id="pOk">Salvar</button></div>`);
+  $('#pOk', m).onclick = () => {
+    const nome = $('#pNome', m).value.trim();
+    if (!nome) return toast('Informe o nome do produto.', 'erro');
+    const doc = {
+      id: id || undefined, nome, categoria: $('#pCat', m).value, marca: $('#pMarca', m).value.trim(), medida: $('#pMed', m).value.trim(),
+      preco: parseMoney($('#pPreco', m).value), custo: parseMoney($('#pCusto', m).value), estoqueMin: parseInt($('#pMin', m).value) || 0, ativo: $('#pAtivo', m).checked
+    };
+    if (!id) doc.estoque = 0;
+    const nid = save('produtos', doc);
+    const ini = !id ? parseInt($('#pEst', m).value) || 0 : 0;
+    if (ini) movimentar(nid, ini, 'inicial', 'Estoque inicial');
+    closeModal(); toast('Produto salvo.', 'ok');
+  };
+  if (id) $('#pDel', m).onclick = async () => {
+    if (!await confirmar('Excluir produto', `Excluir “${esc(p.nome)}”? As vendas antigas continuam registradas. Se quiser só esconder da venda, desmarque “Produto ativo”.`, { ok: 'Excluir', perigo: true })) return;
+    del('produtos', id); closeModal(); toast('Produto excluído.');
+  };
+}
+
+/* =========================================================
+   TELA: CLIENTES
+   ========================================================= */
+let fCli = '';
+function pgClientes(el) {
+  el.innerHTML = `<div class="card">
+    <div class="row"><div class="search">${ico('search')}<input class="in" id="cBusca" placeholder="Nome, telefone, CPF ou cidade" value="${esc(fCli)}"></div>
+    <button class="btn primary" id="cNovo">${ico('plus')} Novo cliente</button></div>
+    <div class="tbl-wrap" style="margin-top:12px"><table class="tbl"><thead><tr><th>Cliente</th><th>Telefone</th><th class="hide-sm">Cidade</th><th class="num">Compras</th><th class="num hide-sm">Total comprado</th></tr></thead><tbody id="cLista"></tbody></table></div></div>`;
+  $('#cBusca').oninput = e => { fCli = e.target.value; refreshClientes(); };
+  $('#cNovo').onclick = () => modalCliente(null);
+  refreshClientes();
+}
+function comprasDe(cid) { return list('vendas').filter(v => v.cliente.id === cid && v.status !== 'cancelada').sort((a, b) => b.criadoEm - a.criadoEm); }
+function refreshClientes() {
+  if (!$('#cLista')) return;
+  const q = norm(fCli), qd = digits(fCli);
+  const cs = list('clientes').filter(c => !q || norm(`${c.nome} ${c.cidade}`).includes(q) || (qd.length >= 3 && (digits(c.telefone).includes(qd) || digits(c.cpf).includes(qd))))
+    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  $('#cLista').innerHTML = cs.length ? cs.map(c => { const cp = comprasDe(c.id); return `
+    <tr class="click" data-c="${c.id}"><td class="b">${esc(c.nome)}</td><td>${esc(fmtPhone(c.telefone))}</td><td class="hide-sm">${esc(c.cidade || '')}</td>
+    <td class="num">${cp.length}</td><td class="num hide-sm">${brl(cp.reduce((s, v) => s + v.total, 0))}</td></tr>`; }).join('')
+    : `<tr><td colspan="5" class="empty">Nenhum cliente encontrado.</td></tr>`;
+  $$('#cLista [data-c]').forEach(r => r.onclick = () => modalCliente(r.dataset.c, { mostrarHistorico: true }));
+}
+function modalCliente(id, { nomeInicial = '', telInicial = '', aoSalvar, mostrarHistorico } = {}) {
+  const c = id ? Store.data.clientes[id] : { nome: nomeInicial, telefone: telInicial, cidade: cfg().cidade };
+  const compras = id && mostrarHistorico ? comprasDe(id) : [];
+  const m = openModal(`${mHead(id ? 'Cliente' : 'Novo cliente')}<div class="m-body">
+    <label class="f">Nome completo<input class="in" id="cNome" value="${esc(c.nome || '')}" autofocus></label>
+    <div class="grid2" style="margin-top:10px">
+      <label class="f">Telefone / WhatsApp<input class="in" id="cTel" data-phone inputmode="tel" value="${esc(fmtPhone(c.telefone))}" placeholder="(14) 99999-9999"></label>
+      <label class="f">CPF (opcional)<input class="in" id="cCpf" inputmode="numeric" value="${esc(c.cpf || '')}"></label>
+    </div>
+    <label class="f" style="margin-top:10px">Endereço<input class="in" id="cEnd" value="${esc(c.endereco || '')}" placeholder="Rua, número, complemento"></label>
+    <div class="grid2" style="margin-top:10px">
+      <label class="f">Bairro<input class="in" id="cBairro" value="${esc(c.bairro || '')}"></label>
+      <label class="f">Cidade<input class="in" id="cCid" value="${esc(c.cidade || '')}"></label>
+    </div>
+    <label class="f" style="margin-top:10px">Observação<input class="in" id="cObs" value="${esc(c.obs || '')}"></label>
+    ${mostrarHistorico ? `<div class="divider"></div><h3 class="small muted b" style="margin-bottom:6px">HISTÓRICO DE COMPRAS (${compras.length})</h3>
+      ${compras.length ? `<table class="tbl">${compras.map(v => `<tr class="click" data-v="${v.id}"><td>${fmtDate(v.criadoEm)}</td><td>${v.itens.map(i => `${i.qtd}x ${esc(i.nome)}`).join(', ')}</td><td class="num b">${brl(v.total)}</td></tr>`).join('')}</table>` : '<p class="small muted">Nenhuma compra ainda.</p>'}` : ''}
+  </div><div class="m-foot">
+    ${id ? `<button class="btn danger" id="cDel" style="margin-right:auto">${ico('trash')}</button>` : ''}
+    ${id && mostrarHistorico ? `<button class="btn" id="cVender">${ico('cart')} Novo atendimento</button>` : ''}
+    <button class="btn" data-close>Cancelar</button><button class="btn primary" id="cOk">Salvar</button></div>`);
+  $$('[data-v]', m).forEach(r => r.onclick = () => modalVenda(r.dataset.v));
+  const coletar = () => ({ id: id || undefined, nome: $('#cNome', m).value.trim(), telefone: fmtPhone($('#cTel', m).value), cpf: $('#cCpf', m).value.trim(), endereco: $('#cEnd', m).value.trim(), bairro: $('#cBairro', m).value.trim(), cidade: $('#cCid', m).value.trim(), obs: $('#cObs', m).value.trim() });
+  $('#cOk', m).onclick = () => {
+    const d = coletar();
+    if (!d.nome) return toast('Informe o nome do cliente.', 'erro');
+    const tel = digits(d.telefone);
+    if (tel && tel.length < 10) return toast('Telefone incompleto: use DDD + número.', 'erro');
+    const dup = tel && list('clientes').find(x => x.id !== id && digits(x.telefone) === tel);
+    if (dup) toast(`Aviso: o telefone já está no cadastro de ${dup.nome}.`, 'aviso');
+    const nid = save('clientes', d);
+    closeModal(); toast('Cliente salvo.', 'ok');
+    aoSalvar ? aoSalvar(nid) : (paginaAtual === 'venda' && renderCliente());
+  };
+  if (id && mostrarHistorico) $('#cVender', m).onclick = () => { closeModal(); venda.clienteId = id; salvarRascunho(); location.hash = 'venda'; renderPage(); };
+  if (id) $('#cDel', m).onclick = async () => {
+    if (!await confirmar('Excluir cliente', `Excluir o cadastro de ${esc(c.nome)}? As vendas dele continuam no histórico.`, { ok: 'Excluir', perigo: true })) return;
+    del('clientes', id); closeModal();
+    if (venda.clienteId === id) { venda.clienteId = null; salvarRascunho(); }
+  };
+}
+
+/* =========================================================
+   TELA: CONFIGURAÇÕES
+   ========================================================= */
+function pgConfig(el) {
+  const c = cfg();
+  const fb = Store.mode === 'firebase';
+  const user = fb && firebase.auth().currentUser;
+  el.innerHTML = `
+  <div class="grid2" style="align-items:start;gap:16px">
+    <div class="card">
+      <h3>Dados da loja (aparecem no PDF e no WhatsApp)</h3>
+      <label class="f">Nome da loja<input class="in" id="kNome" value="${esc(c.nome)}"></label>
+      <div class="grid2" style="margin-top:10px">
+        <label class="f">CNPJ<input class="in" id="kCnpj" value="${esc(c.cnpj)}"></label>
+        <label class="f">Telefone / WhatsApp<input class="in" id="kTel" data-phone value="${esc(c.telefone)}"></label>
+      </div>
+      <label class="f" style="margin-top:10px">Endereço<input class="in" id="kEnd" value="${esc(c.endereco)}" placeholder="Rua, nº, bairro"></label>
+      <div class="grid2" style="margin-top:10px">
+        <label class="f">Cidade<input class="in" id="kCid" value="${esc(c.cidade)}"></label>
+        <label class="f">Instagram<input class="in" id="kInsta" value="${esc(c.instagram)}" placeholder="@sualoja"></label>
+      </div>
+      <div class="grid2" style="margin-top:10px">
+        <label class="f">Vendedores (separe por vírgula)<input class="in" id="kVend" value="${esc(c.vendedores)}" placeholder="Ana, Carlos"></label>
+        <label class="f">Máximo de parcelas<input class="in" id="kParc" type="number" min="1" max="24" value="${c.maxParcelas}"></label>
+      </div>
+      <label class="f" style="margin-top:10px">Abrir WhatsApp no computador pelo
+        <select class="in" id="kWa"><option value="web" ${c.whatsAbrir === 'web' ? 'selected' : ''}>WhatsApp Web (navegador)</option><option value="app" ${c.whatsAbrir === 'app' ? 'selected' : ''}>Aplicativo WhatsApp instalado</option></select></label>
+      <label class="f" style="margin-top:10px">Frase de abertura do WhatsApp<input class="in" id="kMsg" value="${esc(c.msgWhats)}"></label>
+      <label class="f" style="margin-top:10px">Frase final do WhatsApp<input class="in" id="kRodWa" value="${esc(c.rodapeWhats)}"></label>
+      <label class="f" style="margin-top:10px">Rodapé do PDF<textarea class="in" id="kRodPdf" rows="2">${esc(c.rodapePdf)}</textarea></label>
+      <button class="btn primary" id="kSalvar" style="margin-top:14px">Salvar dados da loja</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="card">
+        <h3>Acesso e sincronização</h3>
+        ${fb ? `<p>Conectado à nuvem como <b>${esc(user?.email || '')}</b>.</p>
+          <p class="small muted" style="margin:6px 0 12px">Tudo o que você faz aqui aparece nos outros computadores. Sem internet, o sistema continua funcionando e envia as alterações quando a conexão voltar.</p>
+          <button class="btn" id="kSair">Sair desta conta</button>`
+      : `<p class="note">Modo local: os dados ficam só neste computador. Para usar em outros computadores com sincronização automática, preencha o arquivo <b>config.js</b> com os dados do Firebase (veja o LEIA-ME).</p>`}
+      </div>
+      <div class="card">
+        <h3>Backup</h3>
+        <p class="small muted" style="margin-bottom:10px">Gera um arquivo com produtos, clientes e vendas. Serve como cópia de segurança ou para levar os dados do modo local para outro computador.</p>
+        <div class="row"><button class="btn" id="kExp">Baixar backup</button><label class="btn">Restaurar backup<input type="file" id="kImp" accept=".json" hidden></label></div>
+      </div>
+      <div class="card">
+        <h3>Produtos de exemplo</h3>
+        <p class="small muted" style="margin-bottom:10px">Cria alguns produtos (um de cada categoria) para testar o sistema. Depois é só editar ou excluir.</p>
+        <button class="btn" id="kSeed" ${list('produtos').length ? 'disabled title="Já existem produtos cadastrados"' : ''}>Criar produtos de exemplo</button>
+      </div>
+      <div class="card">
+        <h3>Sistema</h3>
+        <p class="small muted" style="margin-bottom:10px">Versão ${VERSAO}. Quando uma nova versão é publicada, ela é baixada automaticamente na próxima vez que o sistema abrir com internet.</p>
+        <button class="btn" id="kReload">${ico('up')} Recarregar sistema</button>
+      </div>
+    </div>
+  </div>`;
+  $('#kSalvar').onclick = () => {
+    save('config', {
+      id: 'loja', nome: $('#kNome').value.trim() || 'Durma Bem', cnpj: $('#kCnpj').value.trim(), telefone: $('#kTel').value.trim(), endereco: $('#kEnd').value.trim(),
+      cidade: $('#kCid').value.trim(), instagram: $('#kInsta').value.trim(), vendedores: $('#kVend').value, maxParcelas: Math.max(1, parseInt($('#kParc').value) || 12),
+      whatsAbrir: $('#kWa').value, msgWhats: $('#kMsg').value.trim(), rodapeWhats: $('#kRodWa').value.trim(), rodapePdf: $('#kRodPdf').value.trim()
+    });
+    toast('Dados da loja salvos.', 'ok');
+  };
+  if (fb) $('#kSair').onclick = async () => { if (await confirmar('Sair', 'Sair da conta neste computador?', { ok: 'Sair' })) { Store.unsubs.forEach(u => u()); await firebase.auth().signOut(); } };
+  $('#kExp').onclick = () => {
+    const blob = new Blob([JSON.stringify({ app: 'durmabem', versao: VERSAO, data: new Date().toISOString(), dados: Store.data }, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `backup-durmabem-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+  };
+  $('#kImp').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const j = JSON.parse(await f.text());
+      if (j.app !== 'durmabem' || !j.dados) throw new Error('Arquivo não é um backup deste sistema.');
+      const n = Object.values(j.dados).reduce((s, o) => s + Object.keys(o).length, 0);
+      if (!await confirmar('Restaurar backup', `Importar ${n} registros? Registros com o mesmo código serão substituídos.`, { ok: 'Importar' })) return;
+      Object.entries(j.dados).forEach(([col, docs]) => { if (Store.data[col]) Object.values(docs).forEach(d => save(col, d)); });
+      toast('Backup restaurado.', 'ok'); renderPage();
+    } catch (err) { toast(err.message, 'erro'); }
+    e.target.value = '';
+  };
+  $('#kSeed').onclick = () => { seedProdutos(); toast('Produtos de exemplo criados.', 'ok'); location.hash = 'estoque'; };
+  $('#kReload').onclick = () => location.reload();
+}
+function seedProdutos() {
+  [
+    ['colchao', 'Colchão Molas Ensacadas Pillow Top', 'Casal 138x188', 'Ortobom', 1899, 4],
+    ['colchao', 'Colchão Espuma D33', 'Solteiro 88x188', 'Castor', 699, 6],
+    ['colchonete', 'Colchonete Dobrável D20', 'Solteiro 88x188', '', 149.9, 10],
+    ['box', 'Base Box Sintético Preto', 'Casal 138x188', '', 799, 3],
+    ['box_bau', 'Box Baú Pistão a Gás', 'Queen 158x198', '', 1599, 2],
+    ['travesseiro', 'Travesseiro Viscoelástico NASA', '50x70', '', 129.9, 15],
+    ['roupa_cama', 'Jogo de Lençol 200 fios 4 peças', 'Casal 138x188', '', 189.9, 8],
+    ['protetor_imp', 'Protetor de Colchão Impermeável', 'Casal 138x188', '', 99.9, 7],
+    ['protetor_trav', 'Protetor de Travesseiro Impermeável', '50x70', '', 34.9, 12]
+  ].forEach(([categoria, nome, medida, marca, preco, est]) => {
+    const id = save('produtos', { nome, categoria, medida, marca, preco, custo: 0, estoque: 0, estoqueMin: 2, ativo: true });
+    movimentar(id, est, 'inicial', 'Estoque inicial (exemplo)');
+  });
+}
+
+/* =========================================================
+   INICIALIZAÇÃO
+   ========================================================= */
+function mostrarApp() { $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); renderPage(); }
+function mostrarLogin() { $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); }
+
+function boot() {
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
+  const fc = window.FIREBASE_CONFIG || {};
+  if (!fc.apiKey) { Store.mode = 'local'; localLoad(); mostrarApp(); return; }
+
+  Store.mode = 'firebase';
+  firebase.initializeApp(fc);
+  Store.fs = firebase.firestore();
+  Store.fs.enablePersistence({ synchronizeTabs: true }).catch(e => console.warn('Cache offline indisponível:', e.code));
+  firebase.auth().onAuthStateChanged(u => {
+    if (u) { mostrarApp(); fbListen(); }
+    else { Store.unsubs.forEach(f => f()); Store.unsubs = []; Object.keys(Store.data).forEach(k => Store.data[k] = {}); mostrarLogin(); }
+  });
+  $('#loginForm').onsubmit = async e => {
+    e.preventDefault();
+    const btn = $('#loginBtn'); btn.disabled = true; btn.textContent = 'Entrando…'; $('#loginErro').textContent = '';
+    try { await firebase.auth().signInWithEmailAndPassword($('#loginEmail').value.trim(), $('#loginSenha').value); }
+    catch (err) {
+      $('#loginErro').textContent = {
+        'auth/invalid-credential': 'E-mail ou senha incorretos.', 'auth/wrong-password': 'E-mail ou senha incorretos.', 'auth/user-not-found': 'E-mail ou senha incorretos.',
+        'auth/network-request-failed': 'Sem internet. O primeiro acesso em cada computador precisa de conexão.', 'auth/too-many-requests': 'Muitas tentativas. Aguarde alguns minutos.'
+      }[err.code] || err.message;
+    }
+    btn.disabled = false; btn.textContent = 'Entrar';
+  };
+}
+boot();

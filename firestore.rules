@@ -1,0 +1,10 @@
+rules_version = '2';
+// Só quem fez login (usuários criados por você no Firebase) lê e grava os dados da loja.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{colecao}/{doc} {
+      allow read, write: if request.auth != null
+        && colecao in ['produtos', 'clientes', 'vendas', 'movimentos', 'config'];
+    }
+  }
+}
