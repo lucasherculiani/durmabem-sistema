@@ -86,7 +86,8 @@ const MEDIDAS = [
   { nome: 'Casal', dim: '1,38x1,88' },
   { nome: 'Queen', dim: '1,58x1,98' },
   { nome: 'Queen bipartido', dim: '0,79x1,98', so: ['box'] },
-  { nome: 'King', dim: '1,93x2,03' }
+  { nome: 'King', dim: '1,93x2,03' },
+  { nome: 'King bipartido', dim: '0,96x2,03', so: ['box'] }
 ];
 const medLabel = m => `${m.nome} ${m.dim}`;
 const SEM_MEDIDA = ['travesseiro', 'protetor_trav'];
@@ -94,7 +95,7 @@ const medidasDa = cat => SEM_MEDIDA.includes(cat) ? [] : MEDIDAS.filter(m => !m.
 function medidaRank(txt) {
   const t = norm(txt).trim();
   if (!t) return 50;
-  const ordem = [['solteiro menor', 0], ['solteiro especial', 2], ['solteiro', 1], ['casal menor', 3], ['casal', 4], ['queen bipartido', 6], ['queen', 5], ['king', 7]];
+  const ordem = [['solteiro menor', 0], ['solteiro especial', 2], ['solteiro', 1], ['casal menor', 3], ['casal', 4], ['queen bipartido', 6], ['queen', 5], ['king bipartido', 8], ['king', 7]];
   const achou = ordem.find(([k]) => t.startsWith(k)) || ordem.find(([k]) => t.includes(k));
   return achou ? achou[1] : 40;
 }
@@ -495,7 +496,7 @@ function renderGrid() {
   const linha = p => `<tr class="click" data-add="${p.id}">
       <td class="b">${esc(p.nome)}${p.marca ? `<br><span class="small muted">${esc(p.marca)}</span>` : ''}${parTag(p)}</td>
       <td class="small">${celMedida(p)}</td><td class="small">${esc(p.cor || '—')}</td>
-      <td class="num b" style="color:var(--roxo)">${brl(p.preco)}${(p.qtdVenda || 1) > 1 ? `<br><span class="small muted">par: ${brl(p.preco * p.qtdVenda)}</span>` : ''}</td><td class="num">${stockTag(p)}</td>
+      <td class="num b" style="color:var(--roxo)">${celPreco(p) || brl(0)}${(p.qtdVenda || 1) > 1 ? `<br><span class="small muted">par: ${brl(p.preco * p.qtdVenda)}</span>` : ''}</td><td class="num">${stockTag(p)}</td>
       <td class="num"><span class="add-ic" title="Adicionar ao pedido">+</span></td></tr>`;
   const html = htmlConjuntosPdv() + htmlGrupos('pdv', prods, !!pdvBusca.trim(), cab, linha);
   $('#pdvGrid').innerHTML = html || `<div class="empty">Nenhum produto encontrado.<br><a href="#estoque">Cadastrar produtos no Estoque</a></div>`;
@@ -504,17 +505,26 @@ function renderGrid() {
   ligarGrupos($('#pdvGrid'), 'pdv', renderGrid);
   ligarOrdenacao($('#pdvGrid'), renderGrid);
 }
+const precosDe = p => [...new Set([Number(p.preco) || 0, ...(p.precos || []).map(Number)])].filter(v => v > 0).sort((a, b) => a - b);
+const celPreco = p => { const ps = precosDe(p); return ps.length > 1 ? `${brl(ps[0])}<br><span class="small muted">ou ${ps.slice(1).map(brl).join(' / ')}</span>` : (p.preco ? brl(p.preco) : ''); };
+function escolherPreco(p, aoEscolher) {
+  const m = openModal(`${mHead('Qual preço?')}<div class="m-body"><p class="muted">${esc(descProd(p))}</p>
+    <div class="actions">${precosDe(p).map(v => `<button class="btn primary" data-pr="${v}" style="font-size:16px">${brl(v)}</button>`).join('')}</div></div>`);
+  $$('[data-pr]', m).forEach(b => b.onclick = () => { closeModal(); aoEscolher(+b.dataset.pr); });
+}
 const parTag = p => (p.qtdVenda || 1) > 1 ? `<br><span class="tag blue">vende em par (${p.qtdVenda} peças)</span>` : '';
 const celMedida = p => `${esc(p.medida || '—')}${p.altura ? `<br><span class="small muted">${esc(p.altura)} cm de altura</span>` : ''}`;
-function addItem(pid, { silencioso = false } = {}) {
+function addItem(pid, { silencioso = false, preco } = {}) {
   const p = Store.data.produtos[pid];
   if (!p) return;
+  if (preco === undefined && precosDe(p).length > 1) return escolherPreco(p, v => addItem(pid, { silencioso, preco: v }));
+  const precoTab = preco !== undefined ? preco : Number(p.preco) || 0;
   const passo = Math.max(1, Number(p.qtdVenda) || 1);
-  const it = venda.itens.find(i => i.produtoId === pid && !i.conjuntoId);
+  const it = venda.itens.find(i => i.produtoId === pid && !i.conjuntoId && (i.precoTabela ?? i.preco) === precoTab);
   const qtdNova = (it ? it.qtd : 0) + passo;
   if (!silencioso && qtdNova > (Number(p.estoque) || 0)) toast(`Atenção: estoque de "${p.nome}" é ${p.estoque || 0} un. Item adicionado mesmo assim (encomenda).`, 'aviso');
   if (it) it.qtd = qtdNova;
-  else venda.itens.push({ produtoId: pid, nome: p.nome, categoria: catDe(p), medida: p.medida || '', altura: p.altura || '', cor: p.cor || '', qtd: passo, passo, preco: Number(p.preco) || 0 });
+  else venda.itens.push({ produtoId: pid, nome: p.nome, categoria: catDe(p), medida: p.medida || '', altura: p.altura || '', cor: p.cor || '', qtd: passo, passo, preco: precoTab, precoTabela: precoTab });
   venda.itens = ordenarItens(venda.itens);
   salvarRascunho(); renderItens(); renderTotais();
 }
@@ -524,7 +534,8 @@ const listConjuntos = () => list('conjuntos').filter(c => c.ativo !== false && (
   .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR', { numeric: true }));
 const compsDe = cj => (cj.itens || []).map(c => ({ ...c, p: Store.data.produtos[c.produtoId] })).filter(c => c.p);
 const resumoConj = cj => compsDe(cj).map(c => `${c.qtd > 1 ? c.qtd + 'x ' : ''}${c.p.nome} ${medTxt(c.p)}`.trim()).join(' + ');
-const precoSeparado = cj => compsDe(cj).reduce((t, c) => t + c.qtd * (Number(c.p.preco) || 0), 0);
+const precoComp = c => Number(c.preco ?? c.p.preco) || 0;
+const precoSeparado = cj => compsDe(cj).reduce((t, c) => t + c.qtd * precoComp(c), 0);
 const dispConj = cj => { const cs = compsDe(cj); return cs.length ? Math.max(0, Math.min(...cs.map(c => Math.floor((Number(c.p.estoque) || 0) / c.qtd)))) : 0; };
 function htmlConjuntosPdv() {
   const q = norm(pdvBusca);
@@ -544,7 +555,7 @@ function htmlConjuntosPdv() {
 function itemConjunto(cj) {
   return {
     conjuntoId: cj.id, nome: cj.nome, categoria: 'conjunto', qtd: 1, passo: 1, preco: Number(cj.preco) || 0, medida: '', cor: '',
-    componentes: compsDe(cj).map(c => ({ produtoId: c.produtoId, nome: c.p.nome, categoria: catDe(c.p), medida: c.p.medida || '', altura: c.p.altura || '', cor: c.p.cor || '', qtd: c.qtd, preco: Number(c.p.preco) || 0 }))
+    componentes: compsDe(cj).map(c => ({ produtoId: c.produtoId, nome: c.p.nome, categoria: catDe(c.p), medida: c.p.medida || '', altura: c.p.altura || '', cor: c.p.cor || '', qtd: c.qtd, preco: precoComp(c) }))
   };
 }
 function addConjunto(cid, { silencioso = false } = {}) {
@@ -583,7 +594,7 @@ function separarConjunto(idx) {
       const p = Store.data.produtos[c.produtoId];
       const ex = venda.itens.find(i => !i.conjuntoId && i.produtoId === c.produtoId);
       if (ex) ex.qtd += c.qtd;
-      else venda.itens.push({ produtoId: c.produtoId, nome: c.nome, categoria: c.categoria, medida: c.medida, altura: c.altura, cor: c.cor, qtd: c.qtd, passo: Math.max(1, Number(p?.qtdVenda) || 1), preco: Number(p?.preco ?? c.preco) || 0 });
+      else venda.itens.push({ produtoId: c.produtoId, nome: c.nome, categoria: c.categoria, medida: c.medida, altura: c.altura, cor: c.cor, qtd: c.qtd, passo: Math.max(1, Number(p?.qtdVenda) || 1), preco: Number(c.preco ?? p?.preco) || 0, precoTabela: Number(c.preco ?? p?.preco) || 0 });
     }
   });
   venda.itens = ordenarItens(venda.itens);
@@ -1129,7 +1140,7 @@ function refreshEstoque() {
   const linha = p => `<tr>
       <td><a href="javascript:void 0" data-edit="${p.id}" class="b" style="color:var(--roxo);text-decoration:none">${esc(p.nome)}</a>${p.ativo === false ? ' <span class="tag">inativo</span>' : ''}${p.marca ? `<br><span class="small muted">${esc(p.marca)}</span>` : ''}${parTag(p)}</td>
       <td class="small">${celMedida(p)}</td><td class="small">${esc(p.cor || '—')}</td>
-      <td class="num">${p.preco ? brl(p.preco) : '<span class="tag low">sem preço</span>'}</td>
+      <td class="num">${celPreco(p) || '<span class="tag low">sem preço</span>'}</td>
       <td class="num">${stockTag(p)}</td>
       <td class="right" style="white-space:nowrap">
         <button class="btn sm icon" data-mv="-1" data-id="${p.id}" title="Tirar 1">−</button>
@@ -1201,6 +1212,9 @@ function modalProduto(id) {
     </div>
     <div class="grid2" style="margin-top:10px">
       <label class="f">Preço de venda (R$, por peça)<input class="in" id="pPreco" inputmode="decimal" value="${p.preco ? money(p.preco) : ''}" placeholder="0,00"></label>
+      <label class="f">Outros preços (opcional)<input class="in" id="pPrecos" value="${esc((p.precos || []).map(money).join('; '))}" placeholder="Ex.: 398,00; 450,00"></label>
+    </div>
+    <div class="grid2" style="margin-top:10px">
       <label class="f">Altura em cm (opcional)<input class="in" id="pAlt" type="number" min="0" value="${esc(p.altura || '')}" placeholder="Ex.: 17"></label>
     </div>
     <label class="row small" style="margin-top:10px;gap:6px"><input type="checkbox" id="pPar" ${(p.qtdVenda || 1) > 1 ? 'checked' : ''}> Vendido em par: cada clique adiciona 2 peças e o preço dobra (ex.: box bipartido)</label>
@@ -1226,7 +1240,8 @@ function modalProduto(id) {
     const doc = {
       id: id || undefined, nome, categoria: $('#pCat', m).value, marca: $('#pMarca', m).value.trim(), medida: SEM_MEDIDA.includes($('#pCat', m).value) ? '' : $('#pMed', m).value, cor: $('#pCor', m).value.trim(),
       preco: parseMoney($('#pPreco', m).value), custo: parseMoney($('#pCusto', m).value), estoqueMin: parseInt($('#pMin', m).value) || 0, ativo: $('#pAtivo', m).checked,
-      altura: parseInt($('#pAlt', m).value) || '', qtdVenda: $('#pPar', m).checked ? 2 : 1
+      altura: parseInt($('#pAlt', m).value) || '', qtdVenda: $('#pPar', m).checked ? 2 : 1,
+      precos: $('#pPrecos', m).value.split(/[;\/|]+/).map(parseMoney).filter(v => v > 0)
     };
     if (!id) doc.estoque = 0;
     const nid = save('produtos', doc);
@@ -1244,7 +1259,7 @@ function modalConjunto(id) {
   const cj = id ? JSON.parse(JSON.stringify(Store.data.conjuntos[id])) : { nome: '', preco: 0, itens: [], ativo: true };
   let itens = (cj.itens || []).map(c => ({ ...c }));
   const opcoes = sel => agruparProdutos(list('produtos')).map(g => `<optgroup label="${esc(g.nome)}">${g.itens.map(p =>
-    `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc([p.nome, medTxt(p), p.cor].filter(Boolean).join(' · '))} — ${brl(p.preco)}</option>`).join('')}</optgroup>`).join('');
+    `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc([p.nome, medTxt(p), p.cor].filter(Boolean).join(' · '))} — ${precosDe(p).map(brl).join(' / ') || brl(0)}</option>`).join('')}</optgroup>`).join('');
   const m = openModal(`${mHead(id ? 'Editar conjunto' : 'Novo conjunto')}<div class="m-body">
     <div class="grid2">
       <label class="f">Nome do conjunto<input class="in" id="jNome" value="${esc(cj.nome)}" placeholder="Ex.: Conjunto 7" autofocus></label>
@@ -1261,15 +1276,17 @@ function modalConjunto(id) {
   const desenhar = () => {
     $('#jItens', m).innerHTML = itens.length ? itens.map((c, k) => `<div class="row" style="flex-wrap:nowrap;margin-bottom:6px">
       <select class="in" data-jp="${k}" style="flex:1">${!c.produtoId ? '<option value="">Escolha o produto…</option>' : ''}${opcoes(c.produtoId)}</select>
+      ${(() => { const p = Store.data.produtos[c.produtoId]; const ps = p ? precosDe(p) : []; return ps.length > 1 ? `<select class="in" data-jpr="${k}" style="width:130px" title="Preço desta peça">${ps.map(v => `<option value="${v}" ${v === Number(c.preco ?? p.preco) ? 'selected' : ''}>${brl(v)}</option>`).join('')}</select>` : ''; })()}
       <input class="in" data-jq="${k}" type="number" min="1" value="${c.qtd}" style="width:70px" title="Quantidade">
       <button class="x" data-jr="${k}" title="Remover">${ico('x')}</button></div>`).join('') : '<p class="small muted">Nenhum produto ainda.</p>';
-    $$('[data-jp]', m).forEach(e => e.onchange = () => { itens[e.dataset.jp].produtoId = e.value; soma(); });
+    $$('[data-jp]', m).forEach(e => e.onchange = () => { itens[e.dataset.jp].produtoId = e.value; delete itens[e.dataset.jp].preco; desenhar(); });
+    $$('[data-jpr]', m).forEach(e => e.onchange = () => { itens[e.dataset.jpr].preco = +e.value; soma(); });
     $$('[data-jq]', m).forEach(e => e.onchange = () => { itens[e.dataset.jq].qtd = Math.max(1, parseInt(e.value) || 1); soma(); });
     $$('[data-jr]', m).forEach(e => e.onclick = () => { itens.splice(+e.dataset.jr, 1); desenhar(); });
     soma();
   };
   const soma = () => {
-    const sep = itens.reduce((t, c) => t + c.qtd * (Number(Store.data.produtos[c.produtoId]?.preco) || 0), 0);
+    const sep = itens.reduce((t, c) => t + c.qtd * (Number(c.preco ?? Store.data.produtos[c.produtoId]?.preco) || 0), 0);
     const pc = parseMoney($('#jPreco', m).value);
     $('#jSoma', m).textContent = `Comprando separado: ${brl(sep)}${pc ? ` · Preço do conjunto: ${brl(pc)}${sep > pc ? ` (desconto de ${brl(sep - pc)})` : ''}` : ''}`;
   };
@@ -1282,7 +1299,7 @@ function modalConjunto(id) {
     if (!nome) return toast('Informe o nome do conjunto.', 'erro');
     if (!its.length) return toast('Adicione pelo menos um produto.', 'erro');
     if (!preco) return toast('Informe o preço do conjunto.', 'erro');
-    save('conjuntos', { id: id || undefined, nome, preco, itens: its.map(c => ({ produtoId: c.produtoId, qtd: c.qtd })), ativo: $('#jAtivo', m).checked });
+    save('conjuntos', { id: id || undefined, nome, preco, itens: its.map(c => { const ps = precosDe(Store.data.produtos[c.produtoId]); const o = { produtoId: c.produtoId, qtd: c.qtd }; if (ps.length > 1) o.preco = Number(c.preco ?? ps[0]); return o; }), ativo: $('#jAtivo', m).checked });
     closeModal(); toast('Conjunto salvo.', 'ok');
   };
   if (id) $('#jDel', m).onclick = async () => {
@@ -1488,14 +1505,13 @@ function itensCarga() {
 }
 function itensCarga2() {
   const M = n => n ? medLabel(MEDIDAS.find(m => m.nome === n)) : '';
-  const P = (id, categoria, nome, medida, altura, preco, extra = {}) => ({ id: 'c2-' + id, categoria, nome, medida: M(medida), altura, preco, cor: '', qtd: 0, ...extra });
+  const P = (id, categoria, nome, medida, altura, preco, extra = {}) => ({ id: 'c2-' + id, categoria, nome, medida: M(medida), altura, preco, cor: '', qtd: (extra.qtdVenda || 1) > 1 ? 2 : 1, ...extra });
   return [
     P('colchonete-sm-8', 'colchonete', 'Colchonete', 'Solteiro menor', 8, 200),
     P('colchonete-sm-6', 'colchonete', 'Colchonete', 'Solteiro menor', 6, 170),
     P('colchonete-s-8', 'colchonete', 'Colchonete', 'Solteiro', 8, 230),
     P('orth-d20-sm-12', 'colchao', 'Orthoflex D20', 'Solteiro menor', 12, 318),
-    P('orth-d20-s-13-330', 'colchao', 'Orthoflex D20', 'Solteiro', 13, 330),
-    P('orth-d20-s-13-398', 'colchao', 'Orthoflex D20', 'Solteiro', 13, 398),
+    P('orth-d20-s-13', 'colchao', 'Orthoflex D20', 'Solteiro', 13, 330, { precos: [398] }),
     P('orth-d33-sm-17', 'colchao', 'Orthoflex D33', 'Solteiro menor', 17, 568),
     P('orth-d33-s-17', 'colchao', 'Orthoflex D33', 'Solteiro', 17, 668),
     P('orth-d33-s-14', 'colchao', 'Orthoflex D33', 'Solteiro', 14, 578),
@@ -1517,28 +1533,43 @@ function itensCarga2() {
     P('orth-starflex-q-30', 'colchao', 'Orthoflex Starflex Double Face', 'Queen', 30, 2638),
     P('gazin-titanfirm-q', 'colchao', 'Gazin Titanfirm Mola Powerblue', 'Queen', '', 2400),
     P('box-lobbox-s', 'box', 'Box Lobbox', 'Solteiro', '', 468),
-    P('box-quality-c-498', 'box', 'Box Quality', 'Casal', '', 498),
-    P('box-quality-c-568', 'box', 'Box Quality', 'Casal', '', 568),
+    P('box-quality-c', 'box', 'Box Quality', 'Casal', '', 498, { precos: [568] }),
     P('box-lobbox-suede-c', 'box', 'Box Lobbox Suede', 'Casal', '', 498, { cor: 'Marrom' }),
     P('box-lobbox-qb', 'box', 'Box Lobbox', 'Queen bipartido', '', 440, { qtdVenda: 2 }),
     P('box-lobbox-saturno-qb', 'box', 'Box Lobbox Saturno', 'Queen bipartido', '', 428, { cor: 'Bege', qtdVenda: 2 }),
+    P('gazin-titanfirm-k', 'colchao', 'Gazin Titanfirm', 'King', '', 0),
+    P('box-quality-kb', 'box', 'Box Quality', 'King bipartido', '', 0, { qtdVenda: 2 }),
     P('encosto-triangulo', 'encosto', 'Encosto Triângulo', '', '', 150)
   ];
 }
 function conjuntosCarga2() {
-  const C = (n, preco, ids) => ({ id: 'cj-' + n, nome: `Conjunto ${n}`, preco, itens: ids.map(i => ({ produtoId: 'c2-' + i, qtd: 1 })) });
+  const C = (n, preco, its) => ({ id: 'cj-' + n, nome: `Conjunto ${n}`, preco, itens: its.map(([i, qtd, pr]) => pr ? { produtoId: 'c2-' + i, qtd, preco: pr } : { produtoId: 'c2-' + i, qtd }) });
   return [
-    C(1, 1598, ['orth-comfortpedic-c-17', 'box-quality-c-568']),
-    C(2, 4398, ['gazin-titanfirm-c', 'box-quality-c-498']),
-    C(3, 2698, ['orth-starflex-c-30', 'box-quality-c-498']),
-    C(4, 2298, ['orth-bergamo-c-30', 'box-quality-c-498']),
-    C(5, 3498, ['orth-starflex-q-30']),
-    C(6, 3198, ['gazin-d45-c-26', 'box-quality-c-568'])
+    C(1, 1598, [['orth-comfortpedic-c-17', 1], ['box-quality-c', 1, 568]]),
+    C(2, 4398, [['gazin-titanfirm-k', 1], ['box-quality-kb', 2]]),
+    C(3, 2698, [['orth-starflex-c-30', 1], ['box-quality-c', 1, 498]]),
+    C(4, 2298, [['orth-bergamo-c-30', 1], ['box-quality-c', 1, 498]]),
+    C(5, 3498, [['orth-starflex-q-30', 1], ['box-lobbox-saturno-qb', 2]]),
+    C(6, 3198, [['gazin-d45-c-26', 1], ['box-quality-c', 1, 568]])
   ];
+}
+/* Ajuste de 30/11: junta produtos de dois preços, estoque 1 (par = 2) e conjuntos 2 e 5 corrigidos */
+function ajusteCarga3() {
+  const P = Store.data.produtos;
+  ['c2-orth-d20-s-13-330', 'c2-orth-d20-s-13-398', 'c2-box-quality-c-498', 'c2-box-quality-c-568'].forEach(id => { if (P[id]) del('produtos', id); });
+  itensCarga2().forEach(x => {
+    const p = P[x.id];
+    if (!p || (Number(p.estoque) || 0) !== 0) return;
+    const q = x.qtdVenda > 1 ? 2 : (x.id === 'c2-gazin-titanfirm-c' ? 2 : 1);
+    inc('produtos', x.id, 'estoque', q);
+    save('movimentos', { produtoId: x.id, produtoNome: descProd(p), tipo: 'ajuste', qtd: q, obs: 'Estoque inicial (ajuste 30/11)' });
+  });
+  conjuntosCarga2().forEach(cj => { if (Store.data.conjuntos[cj.id]) save('conjuntos', { id: cj.id, itens: cj.itens }); });
 }
 const CARGAS = [
   { id: 'carga_2026_11_30', produtos: itensCarga },
-  { id: 'carga_2026_11_30b', produtos: itensCarga2, conjuntos: conjuntosCarga2 }
+  { id: 'carga_2026_11_30b', produtos: itensCarga2, conjuntos: conjuntosCarga2 },
+  { id: 'carga_2026_11_30c', produtos: itensCarga2, conjuntos: conjuntosCarga2, ajuste: ajusteCarga3 }
 ];
 const idCarga = x => 'c-' + norm(`${x.nome} ${x.medida.split(' ').filter(w => !/\d/.test(w)).join(' ')} ${x.cor}`).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 let cargaVerificada = false;
@@ -1554,7 +1585,7 @@ function aplicarCarga() {
     cg.produtos().forEach(x => {
       const id = x.id || idCarga(x);
       if (Store.data.produtos[id]) return;
-      save('produtos', { id, nome: x.nome, categoria: x.categoria, medida: x.medida, cor: x.cor || '', altura: x.altura || '', qtdVenda: x.qtdVenda || 1, marca: '', preco: x.preco || 0, custo: 0, estoque: x.qtd || 0, estoqueMin: x.qtd >= 5 ? 2 : 0, ativo: true });
+      save('produtos', { id, nome: x.nome, categoria: x.categoria, medida: x.medida, cor: x.cor || '', altura: x.altura || '', qtdVenda: x.qtdVenda || 1, precos: x.precos || [], marca: '', preco: x.preco || 0, custo: 0, estoque: x.qtd || 0, estoqueMin: x.qtd >= 5 ? 2 : 0, ativo: true });
       if (x.qtd) save('movimentos', { produtoId: id, produtoNome: descProd(x), tipo: 'inicial', qtd: x.qtd, obs: 'Cadastro inicial (lista de 30/11)' });
       n++;
     });
@@ -1562,6 +1593,7 @@ function aplicarCarga() {
       if (Store.data.conjuntos[cj.id]) return;
       save('conjuntos', { ...cj, ativo: true }); nc++;
     });
+    if (cg.ajuste) cg.ajuste();
     save('config', { id: 'loja', [cg.id]: true });
   });
   if (n || nc) toast(`${n} produtos${nc ? ` e ${nc} conjuntos` : ''} cadastrados. Confira preços e estoque no Estoque.`, 'ok');
