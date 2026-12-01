@@ -203,9 +203,9 @@ th.sort.on{color:var(--azul-esc)}
 tr.click:hover .add-ic{background:var(--azul);color:#fff}
 .ptbl{table-layout:fixed;min-width:620px}
 .ptbl td{overflow-wrap:anywhere}
-.ptbl-pdv th:nth-child(1){width:35%}.ptbl-pdv th:nth-child(2){width:22%}.ptbl-pdv th:nth-child(3){width:13%}.ptbl-pdv th:nth-child(4){width:13%}.ptbl-pdv th:nth-child(5){width:11%}.ptbl-pdv th:nth-child(6){width:52px}
+.ptbl-pdv th:nth-child(1){width:32%}.ptbl-pdv th:nth-child(2){width:21%}.ptbl-pdv th:nth-child(3){width:12%}.ptbl-pdv th:nth-child(4){width:14%}.ptbl-pdv th:nth-child(5){width:15%}.ptbl-pdv th:nth-child(6){width:52px}
 .ptbl-est{min-width:760px}
-.ptbl-est th:nth-child(1){width:30%}.ptbl-est th:nth-child(2){width:19%}.ptbl-est th:nth-child(3){width:10%}.ptbl-est th:nth-child(4){width:12%}.ptbl-est th:nth-child(5){width:9%}.ptbl-est th:nth-child(6){width:200px}
+.ptbl-est th:nth-child(1){width:27%}.ptbl-est th:nth-child(2){width:19%}.ptbl-est th:nth-child(3){width:10%}.ptbl-est th:nth-child(4){width:12%}.ptbl-est th:nth-child(5){width:12%}.ptbl-est th:nth-child(6){width:200px}
 
 /* ---------- Conjuntos ---------- */
 .grp-conj{border-color:#EBD97A}

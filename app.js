@@ -159,7 +159,7 @@ function ligarGrupos(el, chave, refazer) {
     abertos.set(chave, ab); refazer();
   });
 }
-const todosGrupos = () => new Set(CATEGORIAS.map(c => c.id).concat('outros'));
+const todosGrupos = () => new Set(CATEGORIAS.map(c => c.id).concat('outros', 'conjuntos'));
 const PAGAMENTOS = ['Pix', 'Dinheiro', 'Cartão de débito', 'Cartão de crédito', 'Crediário / Carnê', 'Boleto', 'Transferência'];
 const PARCELAVEL = ['Cartão de crédito', 'Crediário / Carnê', 'Boleto'];
 
@@ -527,6 +527,7 @@ function refreshVenda() {
 }
 const stockTag = p => {
   const e = Number(p.estoque) || 0, min = Number(p.estoqueMin) || 0;
+  if (e <= 0 && p.encomenda) return `<span class="tag blue">encomenda</span>`;
   const cls = e <= 0 ? 'zero' : e <= min ? 'low' : 'ok';
   return `<span class="tag ${cls}">${e} un</span>`;
 };
@@ -566,7 +567,7 @@ function addItem(pid, { silencioso = false, preco } = {}) {
   const passo = Math.max(1, Number(p.qtdVenda) || 1);
   const it = venda.itens.find(i => i.produtoId === pid && !i.conjuntoId && (i.precoTabela ?? i.preco) === precoTab);
   const qtdNova = (it ? it.qtd : 0) + passo;
-  if (!silencioso && qtdNova > (Number(p.estoque) || 0)) toast(`Atenção: estoque de "${p.nome}" é ${p.estoque || 0} un. Item adicionado mesmo assim (encomenda).`, 'aviso');
+  if (!silencioso && !p.encomenda && qtdNova > (Number(p.estoque) || 0)) toast(`Atenção: estoque de "${p.nome}" é ${p.estoque || 0} un. Item adicionado mesmo assim (encomenda).`, 'aviso');
   if (it) it.qtd = qtdNova;
   else venda.itens.push({ produtoId: pid, nome: p.nome, categoria: catDe(p), medida: p.medida || '', altura: p.altura || '', cor: p.cor || '', qtd: passo, passo, preco: precoTab, precoTabela: precoTab });
   venda.itens = ordenarItens(venda.itens);
@@ -607,7 +608,7 @@ function addConjunto(cid, { silencioso = false } = {}) {
   if (!cj) return;
   const it = venda.itens.find(i => i.conjuntoId === cid);
   const qtdNova = (it ? it.qtd : 0) + 1;
-  if (!silencioso) compsDe(cj).forEach(c => { if (qtdNova * c.qtd > (Number(c.p.estoque) || 0)) toast(`Atenção: estoque de "${c.p.nome}" é ${c.p.estoque || 0} un. Conjunto adicionado mesmo assim (encomenda).`, 'aviso'); });
+  if (!silencioso) compsDe(cj).forEach(c => { if (!c.p.encomenda && qtdNova * c.qtd > (Number(c.p.estoque) || 0)) toast(`Atenção: estoque de "${c.p.nome}" é ${c.p.estoque || 0} un. Conjunto adicionado mesmo assim (encomenda).`, 'aviso'); });
   if (it) it.qtd = qtdNova; else venda.itens.push(itemConjunto(cj));
   venda.itens = ordenarItens(venda.itens);
   salvarRascunho(); renderItens(); renderTotais();
@@ -1275,6 +1276,7 @@ function modalProduto(id) {
       <label class="f">Altura em cm (opcional)<input class="in" id="pAlt" type="number" min="0" value="${esc(p.altura || '')}" placeholder="Ex.: 17"></label>
     </div>
     <label class="row small" style="margin-top:10px;gap:6px"><input type="checkbox" id="pPar" ${(p.qtdVenda || 1) > 1 ? 'checked' : ''}> Vendido em par: cada clique adiciona 2 peças e o preço dobra (ex.: box bipartido)</label>
+    <label class="row small" style="margin-top:8px;gap:6px"><input type="checkbox" id="pEnc" ${p.encomenda ? 'checked' : ''}> Sob encomenda: pode vender sem estoque (aparece como "encomenda")</label>
     <div class="grid3" style="margin-top:10px">
       <label class="f">Custo (opcional)<input class="in" id="pCusto" inputmode="decimal" value="${p.custo ? money(p.custo) : ''}" placeholder="0,00"></label>
       ${!id ? `<label class="f">Estoque inicial<input class="in" id="pEst" type="number" min="0" value="0"></label>` : `<label class="f">Estoque atual<input class="in" value="${p.estoque || 0}" disabled title="Use o botão Atualizar na lista"></label>`}
@@ -1297,7 +1299,7 @@ function modalProduto(id) {
     const doc = {
       id: id || undefined, nome, categoria: $('#pCat', m).value, marca: $('#pMarca', m).value.trim(), medida: SEM_MEDIDA.includes($('#pCat', m).value) ? '' : $('#pMed', m).value, cor: $('#pCor', m).value.trim(),
       preco: parseMoney($('#pPreco', m).value), custo: parseMoney($('#pCusto', m).value), estoqueMin: parseInt($('#pMin', m).value) || 0, ativo: $('#pAtivo', m).checked,
-      altura: parseInt($('#pAlt', m).value) || '', qtdVenda: $('#pPar', m).checked ? 2 : 1,
+      altura: parseInt($('#pAlt', m).value) || '', qtdVenda: $('#pPar', m).checked ? 2 : 1, encomenda: $('#pEnc', m).checked,
       precos: $('#pPrecos', m).value.split(/[;\/|]+/).map(parseMoney).filter(v => v > 0)
     };
     if (!id) doc.estoque = 0;
@@ -1646,11 +1648,24 @@ function ajusteCarga4() {
   if (Store.data.produtos['c2-gazin-titanfirm-k']) save('produtos', { id: 'c2-gazin-titanfirm-k', preco: 3518 });
   if (Store.data.produtos['c2-box-quality-kb']) save('produtos', { id: 'c2-box-quality-kb', nome: 'Box Gazin', preco: 440 });
 }
+function itensCarga5() {
+  const M = n => medLabel(MEDIDAS.find(m => m.nome === n));
+  const B = (id, nome, medida, preco, qtd, encomenda = false) => ({ id: 'c3-' + id, categoria: 'box', nome, medida: M(medida), altura: '', preco, cor: '', qtd, encomenda });
+  return [
+    B('box-bau-quality-s', 'Box Baú Quality', 'Solteiro', 1100, 1),
+    B('box-bau-quality-c', 'Box Baú Quality', 'Casal', 1200, 0, true),
+    B('box-bau-quality-q', 'Box Baú Quality', 'Queen', 1980, 0, true),
+    B('box-bau-quality-k', 'Box Baú Quality', 'King', 2100, 0, true),
+    B('box-bau-lobbox-c', 'Box Baú Lobbox', 'Casal', 1402, 1)
+  ];
+}
+const conjuntosCarga5 = () => [{ id: 'cj-7', nome: 'Conjunto 7', preco: 2800, itens: [{ produtoId: 'c2-gazin-titanfirm-c', qtd: 1 }, { produtoId: 'c3-box-bau-lobbox-c', qtd: 1 }] }];
 const CARGAS = [
   { id: 'carga_2026_11_30', produtos: itensCarga },
   { id: 'carga_2026_11_30b', produtos: itensCarga2, conjuntos: conjuntosCarga2 },
   { id: 'carga_2026_11_30c', produtos: itensCarga2, conjuntos: conjuntosCarga2, ajuste: ajusteCarga3 },
-  { id: 'carga_2026_11_30d', produtos: () => [], ajuste: ajusteCarga4 }
+  { id: 'carga_2026_11_30d', produtos: () => [], ajuste: ajusteCarga4 },
+  { id: 'carga_2026_12_01', produtos: itensCarga5, conjuntos: conjuntosCarga5 }
 ];
 const idCarga = x => 'c-' + norm(`${x.nome} ${x.medida.split(' ').filter(w => !/\d/.test(w)).join(' ')} ${x.cor}`).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 let cargaVerificada = false;
@@ -1666,7 +1681,7 @@ function aplicarCarga() {
     cg.produtos().forEach(x => {
       const id = x.id || idCarga(x);
       if (Store.data.produtos[id]) return;
-      save('produtos', { id, nome: x.nome, categoria: x.categoria, medida: x.medida, cor: x.cor || '', altura: x.altura || '', qtdVenda: x.qtdVenda || 1, precos: x.precos || [], marca: '', preco: x.preco || 0, custo: 0, estoque: x.qtd || 0, estoqueMin: x.qtd >= 5 ? 2 : 0, ativo: true });
+      save('produtos', { id, nome: x.nome, categoria: x.categoria, medida: x.medida, cor: x.cor || '', altura: x.altura || '', qtdVenda: x.qtdVenda || 1, precos: x.precos || [], encomenda: !!x.encomenda, marca: '', preco: x.preco || 0, custo: 0, estoque: x.qtd || 0, estoqueMin: x.qtd >= 5 ? 2 : 0, ativo: true });
       if (x.qtd) save('movimentos', { produtoId: id, produtoNome: descProd(x), tipo: 'inicial', qtd: x.qtd, obs: 'Cadastro inicial (lista de 30/11)' });
       n++;
     });
@@ -1677,7 +1692,7 @@ function aplicarCarga() {
     if (cg.ajuste) cg.ajuste();
     save('config', { id: 'loja', [cg.id]: true });
   });
-  if (n || nc) toast(`${n} produtos${nc ? ` e ${nc} conjuntos` : ''} cadastrados. Confira preços e estoque no Estoque.`, 'ok');
+  if (n || nc) toast(`${n} ${n === 1 ? 'produto' : 'produtos'}${nc ? ` e ${nc} ${nc === 1 ? 'conjunto' : 'conjuntos'}` : ''} cadastrados. Confira preços e estoque no Estoque.`, 'ok');
 }
 
 /* =========================================================
