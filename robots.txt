@@ -1,0 +1,3 @@
+User-agent: *
+Disallow: /sistema/
+Sitemap: https://durmabemcolchoes.netlify.app/sitemap.xml

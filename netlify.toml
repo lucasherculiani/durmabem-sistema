@@ -1,0 +1,19 @@
+# Site da Durma Bem Colchões (raiz), página de links (/links) e sistema da loja (/sistema)
+[build]
+  publish = "."
+
+[[redirects]]
+  from = "/sistema"
+  to = "/sistema/"
+  status = 301
+
+[[headers]]
+  for = "/sistema/*"
+  [headers.values]
+    Cache-Control = "no-cache"
+    X-Robots-Tag = "noindex, nofollow"
+
+[[headers]]
+  for = "/*.html"
+  [headers.values]
+    Cache-Control = "no-cache"

@@ -21,7 +21,14 @@ O WhatsApp não deixa nenhum site anexar o arquivo sozinho. Por isso, no computa
 
 ---
 
-## Onde fica o sistema
+## Endereços
+- **Site da loja:** https://durmabemcolchoes.netlify.app/
+- **Página de links (bio do Instagram):** https://durmabemcolchoes.netlify.app/links/
+- **Sistema da loja:** https://durmabemcolchoes.netlify.app/sistema/
+
+Os arquivos do sistema ficam na pasta `sistema/`; o site, em `index.html`, `links/` e `assets/`.
+
+## Onde fica o sistema (histórico)
 - **Endereço:** https://lucasherculiani.github.io/durmabem-sistema/
 - **Código:** repositório GitHub `lucasherculiani/durmabem-sistema`. Publicação automática pelo GitHub Pages a cada atualização.
 - **Login:** por usuário (ex.: `loja`). Para criar um novo usuário, peça ao Claude; por baixo, o Firebase guarda como `usuario@durmabem.com`.

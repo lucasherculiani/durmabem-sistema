@@ -3,54 +3,214 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Durma Bem · Sistema da loja</title>
-<meta name="theme-color" content="#2F1E55">
-<link rel="icon" href="img/favicon.png">
-<link rel="apple-touch-icon" href="img/icon-192.png">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css">
+<title>Durma Bem Colchões em Marília | Colchões, Box Baú e Travesseiros</title>
+<meta name="description" content="Loja de colchões em Marília/SP há 30 anos. Colchões de espuma e de molas, box e box baú, travesseiros, roupa de cama e protetores. Rua São Luiz, 1024. Atendimento pelo WhatsApp.">
+<link rel="canonical" href="https://durmabemcolchoes.netlify.app/">
+<meta name="theme-color" content="#1F1440">
+<link rel="icon" href="assets/favicon.png">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:title" content="Durma Bem Colchões em Marília">
+<meta property="og:description" content="Colchões, box baú, travesseiros e roupa de cama. Há 30 anos cuidando do seu sono. Rua São Luiz, 1024, Marília/SP.">
+<meta property="og:image" content="https://durmabemcolchoes.netlify.app/assets/logo.jpg">
+<meta property="og:url" content="https://durmabemcolchoes.netlify.app/">
+<link rel="stylesheet" href="assets/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FurnitureStore",
+  "name": "Durma Bem Colchões",
+  "description": "Loja de colchões, box baú, travesseiros, roupa de cama e protetores em Marília/SP.",
+  "url": "https://durmabemcolchoes.netlify.app/",
+  "image": "https://durmabemcolchoes.netlify.app/assets/logo.jpg",
+  "logo": "https://durmabemcolchoes.netlify.app/assets/logo.png",
+  "telephone": "+55 14 99104-2051",
+  "address": {
+    "@type": "PostalAddress",
+    "streetAddress": "Rua São Luiz, 1024",
+    "addressLocality": "Marília",
+    "addressRegion": "SP",
+    "addressCountry": "BR"
+  },
+  "areaServed": "Marília - SP",
+  "sameAs": ["https://www.instagram.com/durmabemmarilia"],
+  "contactPoint": [
+    { "@type": "ContactPoint", "telephone": "+55 14 99104-2051", "contactType": "sales", "name": "Lucas", "availableLanguage": "Portuguese" },
+    { "@type": "ContactPoint", "telephone": "+55 14 99723-5312", "contactType": "sales", "name": "Valdir", "availableLanguage": "Portuguese" }
+  ]
+}
+</script>
 </head>
 <body>
 
-<!-- Tela de login (só aparece quando o Firebase está configurado) -->
-<div id="login" class="login hidden">
-  <form class="card" id="loginForm">
-    <img src="img/logo.png" alt="Durma Bem">
-    <h2>Entrar no sistema</h2>
-    <label class="f">Usuário<input class="in" type="text" id="loginEmail" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="ex.: loja"></label>
-    <label class="f">Senha<input class="in" type="password" id="loginSenha" required autocomplete="current-password"></label>
-    <p id="loginErro" class="small" style="color:var(--vermelho);min-height:18px;margin-bottom:6px"></p>
-    <button class="btn primary lg" id="loginBtn">Entrar</button>
-  </form>
-</div>
+<header class="topo">
+  <div class="wrap">
+    <a class="marca" href="#inicio"><img src="assets/logo.jpg" alt="Logo Durma Bem Colchões" width="42" height="42"><span>Durma Bem<small>COLCHÕES · MARÍLIA</small></span></a>
+    <nav class="menu" aria-label="Seções">
+      <a href="#produtos">Produtos</a>
+      <a href="#natal">Natal</a>
+      <a href="#como-escolher">Como escolher</a>
+      <a href="#onde-estamos">Onde estamos</a>
+    </nav>
+    <a class="btn btn-whats" href="https://wa.me/5514991042051?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20Durma%20Bem%20e%20quero%20atendimento." target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24"><path d="M4 20l1.3-3.9A8 8 0 1 1 8 18.7z"/><path d="M9.5 9.5c.3 2 2 3.7 4 4l1-1 1.7.8-.4 1.6c-3.4.2-6.6-3-6.4-6.4l1.6-.4.8 1.7z"/></svg><span>WhatsApp</span></a>
+  </div>
+</header>
 
-<!-- Aplicativo -->
-<div id="app" class="app hidden">
-  <aside class="side">
-    <div class="brand"><img src="img/logo.png" alt=""><div><b id="sideNome">Durma Bem</b><small>Sistema da loja</small></div></div>
-    <nav class="nav" id="nav"></nav>
-    <div class="side-foot" id="sideFoot"></div>
-  </aside>
-  <main class="main">
-    <header class="top">
-      <h1 id="pageTitle">Atendimento</h1>
-      <span class="sp"></span>
-      <a href="#vendas?f=pendente" id="pendPill" class="pill-pend hidden" style="text-decoration:none"></a>
-      <span id="syncStatus" class="status"><i></i><span>…</span></span>
-    </header>
-    <section class="page" id="page"></section>
-  </main>
-</div>
+<main id="inicio">
+  <section class="hero">
+    <div class="ceu-estrelas"></div>
+    <div class="wrap">
+      <div>
+        <span class="selo-mes">🎄 Dezembro na Durma Bem</span>
+        <h1>Neste Natal, presenteie <em>noites bem dormidas</em>.</h1>
+        <p class="lead">Colchões, box baú, travesseiros e roupa de cama em Marília, com quem entende de sono há 30 anos. Venha deitar e testar antes de escolher.</p>
+        <div class="acoes">
+          <a class="btn btn-whats" href="https://wa.me/5514991042051?text=Ol%C3%A1%2C%20Lucas!%20Vim%20pelo%20site%20e%20quero%20ajuda%20para%20escolher%20meu%20colch%C3%A3o." target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24"><path d="M4 20l1.3-3.9A8 8 0 1 1 8 18.7z"/></svg>Falar no WhatsApp</a>
+          <a class="btn btn-linha" href="#onde-estamos"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.1-7-11a7 7 0 0 1 14 0c0 4.9-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>Como chegar</a>
+        </div>
+        <div class="fatos">
+          <div><b>30 anos</b>em Marília</div>
+          <div><b>D20 a D45</b>espuma e molas</div>
+          <div><b>Box baú</b>pronta entrega e encomenda</div>
+        </div>
+      </div>
+      <div class="cena" aria-hidden="true">
+        <div class="lua-halo"></div>
+        <img src="assets/logo.jpg" alt="">
+        <span class="zz">z z z</span>
+      </div>
+    </div>
+    <div class="ondas"><svg viewBox="0 0 1440 70" preserveAspectRatio="none"><path d="M0 40c160 30 320 30 480 10S800 0 960 15s320 35 480 15v40H0z"/></svg></div>
+  </section>
 
-<div id="toasts"></div>
+  <section class="secao" id="produtos">
+    <div class="wrap">
+      <div class="tit">
+        <span class="etq">Produtos</span>
+        <h2>Tudo para a sua cama, num lugar só</h2>
+        <p>Trabalhamos com Orthoflex, Gazin, Lobbox e Quality. Chame no WhatsApp e diga a medida da sua cama: a gente mostra as opções que cabem no seu bolso.</p>
+      </div>
+      <div class="grade">
+        <article class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M3 18V8m0 6h18v4M21 14v-2a3 3 0 0 0-3-3H10v5"/><circle cx="6.5" cy="11" r="1.5"/></svg></div>
+          <h3>Colchões de espuma e de molas</h3><p>Densidades D20, D23, D28, D33 e D45, molas ensacadas e double face. Do solteiro menor ao king.</p>
+          <a class="mais" href="https://wa.me/5514991042051?text=Ol%C3%A1!%20Quero%20ver%20op%C3%A7%C3%B5es%20de%20colch%C3%A3o." target="_blank" rel="noopener">Ver opções no WhatsApp <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></article>
+        <article class="card"><div class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="9" rx="1.5"/><path d="M3 12h18M7 17v2M17 17v2"/></svg></div>
+          <h3>Box e box baú</h3><p>Box tradicional, box bipartido e box baú para guardar edredom, travesseiro e tudo o que ocupa espaço no quarto.</p>
+          <a class="mais" href="https://wa.me/5514991042051?text=Ol%C3%A1!%20Quero%20ver%20op%C3%A7%C3%B5es%20de%20box%20ba%C3%BA." target="_blank" rel="noopener">Ver opções no WhatsApp <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></article>
+        <article class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 9c0-2 2-3 8-3s8 1 8 3v6c0 2-2 3-8 3s-8-1-8-3z"/></svg></div>
+          <h3>Travesseiros</h3><p>Tradicional, firme, toque de pluma e travesseiro de corpo. A escolha certa depende da posição em que você dorme.</p>
+          <a class="mais" href="https://wa.me/5514991042051?text=Ol%C3%A1!%20Quero%20ajuda%20para%20escolher%20um%20travesseiro." target="_blank" rel="noopener">Ver opções no WhatsApp <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></article>
+        <article class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 7h16v10H4z"/><path d="M4 11h16M8 7v10"/></svg></div>
+          <h3>Roupa de cama</h3><p>Jogos de cama de 150, 200 e 400 fios e lençol avulso, em várias cores, do solteiro ao king.</p>
+          <a class="mais" href="https://wa.me/5514991042051?text=Ol%C3%A1!%20Quero%20ver%20roupa%20de%20cama." target="_blank" rel="noopener">Ver opções no WhatsApp <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></article>
+        <article class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
+          <h3>Protetores e capas</h3><p>Protetor impermeável de colchão e de travesseiro e capa para colchão: protegem contra líquidos e suor e ajudam o colchão a durar mais.</p>
+          <a class="mais" href="https://wa.me/5514991042051?text=Ol%C3%A1!%20Quero%20um%20protetor%20imperme%C3%A1vel." target="_blank" rel="noopener">Ver opções no WhatsApp <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></article>
+        <article class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 18h16M6 18V9l6-4 6 4v9"/></svg></div>
+          <h3>Colchonete, saia box e encosto</h3><p>Colchonetes para visita e viagem, saia box para acabamento e encosto triângulo para ler ou ver TV na cama.</p>
+          <a class="mais" href="https://wa.me/5514991042051?text=Ol%C3%A1!%20Quero%20ver%20colchonete%2C%20saia%20box%20ou%20encosto." target="_blank" rel="noopener">Ver opções no WhatsApp <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></article>
+      </div>
+    </div>
+  </section>
 
-<!-- Bibliotecas locais (funcionam offline) -->
-<script src="lib/jspdf.umd.min.js"></script>
-<script src="lib/jspdf.plugin.autotable.min.js"></script>
-<script src="lib/firebase-app-compat.js"></script>
-<script src="lib/firebase-auth-compat.js"></script>
-<script src="lib/firebase-firestore-compat.js"></script>
-<script src="config.js"></script>
-<script src="app.js"></script>
+  <section class="secao cinza" id="natal">
+    <div class="wrap">
+      <div class="natal">
+        <div>
+          <h2>Presente que se usa <em>todas as noites</em> do ano</h2>
+          <p>Em dezembro, montamos opções para todos os bolsos: do travesseiro do amigo secreto ao conjunto completo de colchão e box para começar o ano dormindo melhor.</p>
+          <div style="margin-top:22px"><a class="btn btn-claro" href="https://wa.me/5514991042051?text=Ol%C3%A1!%20Quero%20ideias%20de%20presente%20de%20Natal." target="_blank" rel="noopener">Pedir ideias de presente</a></div>
+        </div>
+        <ul>
+          <li><svg viewBox="0 0 24 24"><path d="M20 12v8H4v-8M2 8h20v4H2zM12 20V8M12 8s-3-5-5-3 2 3 5 3zm0 0s3-5 5-3-2 3-5 3z"/></svg><span><b>Amigo secreto:</b> travesseiros, protetor impermeável e lençol avulso.</span></li>
+          <li><svg viewBox="0 0 24 24"><path d="M4 7h16v10H4zM4 11h16"/></svg><span><b>Para renovar o quarto:</b> jogos de cama de 200 e 400 fios.</span></li>
+          <li><svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="9" rx="1.5"/></svg><span><b>Para a família:</b> conjuntos de colchão e box com preço de conjunto.</span></li>
+          <li><svg viewBox="0 0 24 24"><path d="M3 10h18M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM7 14h3"/></svg><span><b>Pagamento:</b> parcelamos no cartão e temos condição especial à vista.</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="secao" id="como-escolher">
+    <div class="wrap">
+      <div class="tit">
+        <span class="etq">Guia rápido</span>
+        <h2>Como escolher colchão e travesseiro</h2>
+        <p>Três perguntas resolvem a maior parte da escolha. Na loja, a gente faz essas perguntas e você deita para sentir a diferença.</p>
+      </div>
+      <div class="guia">
+        <article><h3>1. Quanto pesa quem vai dormir?</h3><p>Nos colchões de espuma, a densidade (o “D”) acompanha o peso. Densidade abaixo do indicado afunda antes do tempo. Num colchão de casal, vale o peso da pessoa mais pesada.</p></article>
+        <article><h3>2. Espuma ou molas?</h3><p>A espuma é mais firme e mais econômica. As molas ensacadas trabalham uma a uma: quem se mexe não balança o outro, e a ventilação é maior nas noites quentes.</p></article>
+        <article><h3>3. Em que posição você dorme?</h3><p>De lado: travesseiro mais alto e firme, que preencha o espaço entre ombro e cabeça. De barriga para cima: altura média. De bruços: baixo e macio.</p></article>
+        <article><h3>Quando é hora de trocar?</h3><p>Afundamento onde você deita, acordar com o corpo dolorido e dormir melhor fora de casa do que na própria cama são os sinais mais comuns de que o colchão já cumpriu o seu papel.</p></article>
+      </div>
+      <div class="tabela">
+        <table>
+          <thead><tr><th>Densidade da espuma</th><th>Peso indicado por pessoa (aproximado)</th></tr></thead>
+          <tbody>
+            <tr><td>D20</td><td>até cerca de 50 kg</td></tr>
+            <tr><td>D23</td><td>até cerca de 65 kg</td></tr>
+            <tr><td>D28</td><td>até cerca de 85 kg</td></tr>
+            <tr><td>D33</td><td>até cerca de 100 kg</td></tr>
+            <tr><td>D45</td><td>até 150 kg nos modelos que temos</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="nota">Faixas de referência usadas pelos fabricantes. O peso indicado pode variar de um modelo para outro e vem na etiqueta de cada colchão. Na dúvida, pergunte para a gente.</p>
+    </div>
+  </section>
+
+  <section class="secao cinza" id="atendimento">
+    <div class="wrap">
+      <div class="tit">
+        <span class="etq">Atendimento</span>
+        <h2>Fale direto com quem vai te atender</h2>
+        <p>Mande a medida da sua cama, o peso de quem vai dormir e quanto quer investir. A gente responde com as opções certas.</p>
+      </div>
+      <div class="equipe">
+        <div class="pessoa"><div class="avatar">L</div><div><b>Lucas</b><span>(14) 99104-2051</span></div>
+          <a class="btn btn-whats" href="https://wa.me/5514991042051?text=Ol%C3%A1%2C%20Lucas!%20Vim%20pelo%20site%20da%20Durma%20Bem." target="_blank" rel="noopener">WhatsApp</a></div>
+        <div class="pessoa"><div class="avatar">V</div><div><b>Valdir</b><span>(14) 99723-5312</span></div>
+          <a class="btn btn-whats" href="https://wa.me/5514997235312?text=Ol%C3%A1%2C%20Valdir!%20Vim%20pelo%20site%20da%20Durma%20Bem." target="_blank" rel="noopener">WhatsApp</a></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="secao" id="onde-estamos">
+    <div class="wrap">
+      <div class="tit">
+        <span class="etq">Onde estamos</span>
+        <h2>Venha deitar e testar antes de escolher</h2>
+      </div>
+      <div class="local">
+        <div class="info">
+          <h3>Durma Bem Colchões</h3>
+          <div class="linha"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.1-7-11a7 7 0 0 1 14 0c0 4.9-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg><span>Rua São Luiz, 1024<br>Marília/SP</span></div>
+          <div class="linha"><svg viewBox="0 0 24 24"><path d="M4 20l1.3-3.9A8 8 0 1 1 8 18.7z"/></svg><span>Lucas: (14) 99104-2051<br>Valdir: (14) 99723-5312</span></div>
+          <div class="linha"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1"/></svg><a href="https://www.instagram.com/durmabemmarilia" target="_blank" rel="noopener">@durmabemmarilia</a></div>
+          <a class="btn btn-claro" style="margin-top:auto" href="https://www.google.com/maps/search/?api=1&query=Rua%20S%C3%A3o%20Luiz%2C%201024%2C%20Mar%C3%ADlia%20-%20SP" target="_blank" rel="noopener">Abrir no Google Maps</a>
+        </div>
+        <iframe title="Mapa da Durma Bem Colchões" loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="https://www.google.com/maps?q=Rua%20S%C3%A3o%20Luiz%2C%201024%2C%20Mar%C3%ADlia%20-%20SP&output=embed"></iframe>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="rodape">
+  <div class="wrap">
+    <div>© <span id="ano">2026</span> Durma Bem Colchões · Rua São Luiz, 1024 · Marília/SP</div>
+    <div style="display:flex;gap:18px;align-items:center">
+      <a href="links/">Links</a>
+      <a href="https://www.instagram.com/durmabemmarilia" target="_blank" rel="noopener">Instagram</a>
+      <a class="equipe-link" href="sistema/">Área da equipe</a>
+    </div>
+  </div>
+</footer>
+
+<a class="whats-flutuante" href="https://wa.me/5514991042051?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20Durma%20Bem." target="_blank" rel="noopener" aria-label="Falar no WhatsApp">
+  <svg viewBox="0 0 24 24"><path d="M4 20l1.3-3.9A8 8 0 1 1 8 18.7z"/><path d="M9.5 9.5c.3 2 2 3.7 4 4l1-1 1.7.8-.4 1.6c-3.4.2-6.6-3-6.4-6.4l1.6-.4.8 1.7z"/></svg></a>
+<script>document.getElementById('ano').textContent = new Date().getFullYear();</script>
 </body>
 </html>
