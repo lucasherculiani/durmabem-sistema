@@ -4,7 +4,7 @@
    Dados: Firebase Firestore (com cache offline) ou modo local
    ========================================================= */
 'use strict';
-const VERSAO = '1.0.0';
+const VERSAO = '1.1.0';
 
 /* ---------------- Utilidades ---------------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -58,7 +58,8 @@ const ICON = {
   trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
   up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
-  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  msg: '<path d="M21 12a8 8 0 0 1-11.5 7.2L4 21l1.8-5.2A8 8 0 1 1 21 12z"/><path d="M8.5 10.5h7M8.5 13.5h4.5"/>'
 };
 const ico = n => `<svg viewBox="0 0 24 24">${ICON[n]}</svg>`;
 
@@ -330,6 +331,7 @@ document.addEventListener('input', e => {
 /* ---------------- Navegação ---------------- */
 const PAGINAS = {
   venda: { titulo: 'Atendimento', icone: 'cart', render: pgVenda, refresh: refreshVenda },
+  mensagens: { titulo: 'Mensagens', icone: 'msg', render: pgMensagens, refresh: refreshMensagens },
   vendas: { titulo: 'Vendas', icone: 'receipt', render: pgVendas, refresh: refreshVendas },
   estoque: { titulo: 'Estoque', icone: 'box', render: pgEstoque, refresh: refreshEstoque },
   clientes: { titulo: 'Clientes', icone: 'users', render: pgClientes, refresh: refreshClientes },
@@ -352,8 +354,10 @@ window.addEventListener('hashchange', renderPage);
 
 function renderNav() {
   const pend = vendasPendentes().length;
+  const pendMsg = list('clientes').filter(c => c.msgPendente).length;
+  const badge = k => k === 'vendas' && pend ? pend : k === 'mensagens' && pendMsg ? pendMsg : 0;
   $('#nav').innerHTML = Object.entries(PAGINAS).map(([k, p]) =>
-    `<a href="#${k}" class="${k === paginaAtual ? 'on' : ''}">${ico(p.icone)}<span>${p.titulo}</span>${k === 'vendas' && pend ? `<span class="badge">${pend}</span>` : ''}</a>`).join('');
+    `<a href="#${k}" class="${k === paginaAtual ? 'on' : ''}">${ico(p.icone)}<span>${p.titulo}</span>${badge(k) ? `<span class="badge">${badge(k)}</span>` : ''}</a>`).join('');
   $('#sideNome').textContent = cfg().nome;
   $('#sideFoot').textContent = `Versão ${VERSAO} · ${Store.mode === 'firebase' ? 'Nuvem' : 'Modo local'}`;
 }
@@ -464,6 +468,7 @@ function pgVenda(el) {
         <label class="f">Observações<input class="in" id="vObs" value="${esc(venda.obs)}" placeholder="Ex.: cor, prazo…"></label>
       </div>
       <div class="totais" id="pdvTotais"></div>
+      <button class="btn whats" id="btnOrcamento" style="width:100%;margin-bottom:8px">${ico('whats')} Enviar orçamento no WhatsApp</button>
       <button class="btn primary lg" id="btnFinalizar">${ico('check')} Finalizar atendimento</button>
       <button class="btn sm" id="btnLimpar" style="width:100%;margin-top:8px;border:0;color:var(--cinza)">Limpar pedido</button>
     </aside>
@@ -489,6 +494,7 @@ function pgVenda(el) {
     renderSegs(); salvarRascunho();
   });
   $('#btnFinalizar').onclick = finalizarVenda;
+  $('#btnOrcamento').onclick = () => { if (!venda.itens.length) return toast('Adicione os produtos do orçamento primeiro.', 'erro'); location.hash = 'mensagens?orc=1'; };
   $('#btnLimpar').onclick = async () => { if (await confirmar('Limpar pedido', 'Remover cliente e itens deste pedido?', { ok: 'Limpar', perigo: true })) { venda = novaVendaDraft(); salvarRascunho(); renderPage(); } };
 
   renderSegs(); renderParcelas(); renderCadeia(); refreshVenda();
@@ -1432,6 +1438,194 @@ function modalCliente(id, { nomeInicial = '', telInicial = '', aoSalvar, mostrar
     del('clientes', id); closeModal();
     if (venda.clienteId === id) { venda.clienteId = null; salvarRascunho(); }
   };
+}
+
+/* =========================================================
+   TELA: MENSAGENS
+   Envia orçamento ou recado no WhatsApp na hora do atendimento
+   e deixa o telefone registrado (em Clientes) para mensagens depois.
+   ========================================================= */
+const MODELOS_MSG = {
+  orcamento: 'Orçamento do atendimento atual',
+  retorno: 'Retorno de orçamento',
+  livre: 'Mensagem livre'
+};
+let msgForm = { tel: '', nome: '', interesse: '', modelo: 'orcamento', texto: '', clienteId: null, editado: false };
+let fMsg = '';
+
+const enderecoLoja = () => { const c = cfg(); return [c.endereco || 'Rua São Luiz, 1024', c.cidade || 'Marília/SP'].filter(Boolean).join(' · '); };
+const primeiroNome = n => String(n || '').trim().split(/\s+/)[0] || '';
+const resumoItens = itens => ordenarItens(itens).flatMap(i => i.conjuntoId ? (i.componentes || []).map(k => ({ ...k, qtd: k.qtd * i.qtd })) : [i])
+  .map(i => `${i.qtd > 1 ? i.qtd + 'x ' : ''}${i.nome}${i.medida ? ' ' + i.medida : ''}`).join(' + ');
+
+function textoOrcamento(nome) {
+  const c = cfg(), t = calcTotais(venda), L = [];
+  const pn = primeiroNome(nome);
+  L.push(`*${c.nome.toUpperCase()} COLCHÕES*`.replace('COLCHÕES COLCHÕES', 'COLCHÕES'));
+  L.push(`Olá${pn ? ', ' + pn : ''}! Segue o orçamento que conversamos aqui na loja:`);
+  L.push('');
+  ordenarItens(venda.itens).forEach(i => {
+    const ex = [medTxt(i), i.cor].filter(Boolean).join(', ');
+    L.push(i.conjuntoId ? `• ${i.qtd}x Conjunto especial: ${brl(i.qtd * i.preco)}` : `• ${i.qtd}x ${i.nome}${ex ? ' (' + ex + ')' : ''}: ${brl(i.qtd * i.preco)}`);
+    if (i.conjuntoId) (i.componentes || []).forEach(k => { const e2 = [medTxt(k), k.cor].filter(Boolean).join(', '); L.push(`   - ${k.qtd}x ${k.nome}${e2 ? ' (' + e2 + ')' : ''}`); });
+  });
+  L.push('');
+  if (t.descontoValor || venda.frete) L.push(`Subtotal: ${brl(t.subtotal)}`);
+  if (t.valorCadeia) L.push(`Desconto ${t.cadeiaTxt}: - ${brl(t.valorCadeia)}`);
+  if (t.descontoExtra) L.push(`Desconto extra: - ${brl(t.descontoExtra)}`);
+  if (venda.frete) L.push(`Frete/montagem: ${brl(venda.frete)}`);
+  L.push(`*Total: ${brl(t.total)}*`);
+  const parc = PARCELAVEL.includes(venda.pagamento) && venda.parcelas > 1;
+  L.push(`Pagamento: ${venda.pagamento}${parc ? ` · ${venda.parcelas}x de ${brl(t.total / venda.parcelas)}` : ''}`);
+  if (venda.obs) L.push(`Obs.: ${venda.obs}`);
+  L.push('');
+  L.push('Valores sujeitos à disponibilidade de estoque.');
+  if (venda.vendedor) L.push(`Atendimento: ${venda.vendedor}`);
+  L.push(`📍 ${enderecoLoja()}`);
+  L.push('Qualquer dúvida é só responder aqui. Bons sonhos! 🌙');
+  return L.join('\n');
+}
+function textoModelo(modelo, nome, cli) {
+  const pn = primeiroNome(nome), loja = `${cfg().nome} Colchões`.replace('Colchões Colchões', 'Colchões');
+  if (modelo === 'orcamento') return venda.itens.length ? textoOrcamento(nome) : '';
+  if (modelo === 'retorno') {
+    const orc = cli && cli.ultimoOrcamento ? ` do ${cli.ultimoOrcamento.resumo}` : '';
+    return `Olá${pn ? ', ' + pn : ''}! Aqui é da ${loja} 🌙\nPassando para saber se ficou alguma dúvida sobre o orçamento${orc}.\nSe quiser, separo o seu e já combinamos a entrega. É só responder aqui!`;
+  }
+  return `Olá${pn ? ', ' + pn : ''}! Aqui é da ${loja} 🌙\n`;
+}
+const clientePorTelefone = tel => { const d = digits(tel); return d.length >= 10 ? list('clientes').find(c => digits(c.telefone) === d) : null; };
+
+function prepararMensagem({ clienteId = null, modelo } = {}) {
+  const c = clienteId ? Store.data.clientes[clienteId] : null;
+  msgForm = { tel: c ? fmtPhone(c.telefone) : '', nome: c ? c.nome : '', interesse: c ? (c.interesse || '') : '', modelo: modelo || (venda.itens.length ? 'orcamento' : 'livre'), texto: '', clienteId, editado: false };
+}
+
+function pgMensagens(el, params) {
+  if (params.get('orc') === '1') {
+    prepararMensagem({ clienteId: venda.clienteId && Store.data.clientes[venda.clienteId] ? venda.clienteId : null, modelo: 'orcamento' });
+    history.replaceState(null, '', '#mensagens');
+  }
+  if (msgForm.modelo === 'orcamento' && !venda.itens.length && !msgForm.editado) msgForm.modelo = 'livre';
+  el.innerHTML = `
+  <div class="msg-grid">
+    <section class="card">
+      <h3 style="margin-bottom:10px">${ico('whats')} Nova mensagem</h3>
+      <div class="grid2">
+        <label class="f">Telefone / WhatsApp do cliente<input class="in" id="mTel" data-phone inputmode="tel" placeholder="(14) 99999-9999" value="${esc(msgForm.tel)}"></label>
+        <label class="f">Nome (opcional)<input class="in" id="mNome" placeholder="Nome do cliente" value="${esc(msgForm.nome)}"></label>
+      </div>
+      <p class="small" id="mAchado" style="min-height:18px;margin:6px 0 0"></p>
+      <label class="f" style="margin-top:6px">Interesse (opcional)<input class="in" id="mInt" placeholder="Ex.: colchão casal de molas, box baú" value="${esc(msgForm.interesse)}"></label>
+      <div class="chips" id="mModelos" style="margin:12px 0 8px"></div>
+      <div id="mOrcInfo"></div>
+      <label class="f">Mensagem (pode editar)<textarea class="in" id="mTexto" rows="12"></textarea></label>
+      <div class="row" style="margin-top:12px;justify-content:flex-end">
+        <button class="btn" id="mSalvar">${ico('check')} Só salvar o contato</button>
+        <button class="btn whats" id="mEnviar">${ico('whats')} Salvar e abrir WhatsApp</button>
+      </div>
+      <p class="note blue small" style="margin-top:10px">O telefone fica salvo em Clientes. Depois é só achar o contato na lista ao lado e tocar em “Mensagem”.</p>
+    </section>
+    <section class="card">
+      <h3 style="margin-bottom:10px">Contatos registrados</h3>
+      <div class="search">${ico('search')}<input class="in" id="mBusca" placeholder="Nome, telefone ou interesse" value="${esc(fMsg)}"></div>
+      <div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>Contato</th><th class="hide-sm">Última mensagem</th><th></th></tr></thead><tbody id="mLista"></tbody></table></div>
+    </section>
+  </div>`;
+
+  const tel = $('#mTel'), nome = $('#mNome'), inte = $('#mInt'), txt = $('#mTexto');
+  const atualizaAchado = () => {
+    const c = clientePorTelefone(tel.value);
+    msgForm.clienteId = c ? c.id : null;
+    $('#mAchado').innerHTML = c ? `<span class="tag ok">Já registrado</span> ${esc(c.nome)}${c.ultimaMensagemEm ? ` · última mensagem em ${fmtDate(c.ultimaMensagemEm)}` : ''}` : '';
+    if (c && !nome.value.trim() && !/^\(\d/.test(c.nome)) { nome.value = c.nome; msgForm.nome = c.nome; }
+    if (c && !inte.value.trim() && c.interesse) { inte.value = c.interesse; msgForm.interesse = c.interesse; }
+  };
+  const refazTexto = (forcar = false) => {
+    if (msgForm.editado && !forcar) return;
+    msgForm.texto = textoModelo(msgForm.modelo, nome.value, Store.data.clientes[msgForm.clienteId]);
+    msgForm.editado = false;
+    txt.value = msgForm.texto;
+  };
+  const renderModelos = () => {
+    $('#mModelos').innerHTML = Object.entries(MODELOS_MSG).map(([k, t]) => `<button class="chip ${msgForm.modelo === k ? 'on' : ''}" data-mod="${k}">${t}</button>`).join('');
+    $$('#mModelos [data-mod]').forEach(b => b.onclick = () => { msgForm.modelo = b.dataset.mod; renderModelos(); refazTexto(true); });
+    const t = calcTotais(venda);
+    $('#mOrcInfo').innerHTML = msgForm.modelo !== 'orcamento' ? ''
+      : venda.itens.length
+        ? `<p class="note small" style="margin-bottom:8px">Usando os itens do atendimento aberto: <b>${esc(resumoItens(venda.itens))}</b> · ${brl(t.total)}. Para mudar itens, desconto ou parcelas, ajuste em <a href="#venda">Atendimento</a>.</p>`
+        : `<p class="note small" style="margin-bottom:8px">Nenhum item no atendimento. Adicione os produtos em <a href="#venda">Atendimento</a> e volte aqui, ou escolha outro modelo.</p>`;
+  };
+
+  tel.oninput = () => { msgForm.tel = tel.value; atualizaAchado(); };
+  tel.onchange = () => refazTexto();
+  nome.oninput = () => { msgForm.nome = nome.value; refazTexto(); };
+  inte.oninput = () => { msgForm.interesse = inte.value; };
+  txt.oninput = () => { msgForm.texto = txt.value; msgForm.editado = true; };
+  $('#mBusca').oninput = e => { fMsg = e.target.value; refreshMensagens(); };
+  $('#mSalvar').onclick = () => enviarMensagem(false);
+  $('#mEnviar').onclick = () => enviarMensagem(true);
+
+  atualizaAchado(); renderModelos();
+  if (msgForm.texto && msgForm.editado) txt.value = msgForm.texto; else refazTexto(true);
+  refreshMensagens();
+}
+
+function registrarContato() {
+  const d = digits(msgForm.tel);
+  if (d.length < 10 || d.length > 11) { toast('Informe o telefone com DDD.', 'erro'); $('#mTel')?.focus(); return null; }
+  const existente = clientePorTelefone(msgForm.tel);
+  const nome = msgForm.nome.trim();
+  const patch = { telefone: fmtPhone(msgForm.tel) };
+  if (existente) patch.id = existente.id;
+  if (nome) patch.nome = nome; else if (!existente) patch.nome = fmtPhone(msgForm.tel);
+  if (msgForm.interesse.trim()) patch.interesse = msgForm.interesse.trim();
+  if (!existente) { patch.origem = 'mensagens'; patch.cidade = cfg().cidade; }
+  return save('clientes', patch);
+}
+
+function enviarMensagem(abrirWhats) {
+  const id = registrarContato(); if (!id) return;
+  const c = Store.data.clientes[id];
+  if (!abrirWhats) { toast('Contato salvo em Clientes.', 'ok'); refreshMensagens(); return; }
+  const texto = ($('#mTexto')?.value || '').trim();
+  if (!texto) return toast('Escreva a mensagem.', 'erro');
+  const agora = Date.now();
+  const hist = [{ em: agora, tipo: msgForm.modelo, texto }, ...(c.mensagens || [])].slice(0, 20);
+  const patch = { id, mensagens: hist };
+  if (msgForm.modelo === 'orcamento' && venda.itens.length) patch.ultimoOrcamento = { em: agora, resumo: resumoItens(venda.itens), total: calcTotais(venda).total };
+  if (!navigator.onLine) {
+    save('clientes', { ...patch, msgPendente: texto, msgPendenteEm: agora });
+    toast('Sem internet: contato salvo e mensagem guardada. Envie pela lista quando a internet voltar.', 'aviso');
+    prepararMensagem(); renderPage(); return;
+  }
+  save('clientes', { ...patch, ultimaMensagemEm: agora, msgPendente: '' });
+  const a = document.createElement('a'); a.href = urlWhats(waPhone(c.telefone), texto); a.target = isMobile ? '_blank' : 'whatsapp'; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+  toast('Contato salvo. Conversa aberta no WhatsApp.', 'ok');
+  prepararMensagem(); renderPage();
+}
+
+function refreshMensagens() {
+  const box = $('#mLista'); if (!box) return;
+  const q = norm(fMsg), qd = digits(fMsg);
+  const cs = list('clientes').filter(c => digits(c.telefone).length >= 10)
+    .filter(c => !q || norm(`${c.nome} ${c.interesse || ''}`).includes(q) || (qd.length >= 3 && digits(c.telefone).includes(qd)))
+    .sort((a, b) => (b.msgPendente ? 1 : 0) - (a.msgPendente ? 1 : 0) || (b.ultimaMensagemEm || b.criadoEm || 0) - (a.ultimaMensagemEm || a.criadoEm || 0))
+    .slice(0, 300);
+  box.innerHTML = cs.length ? cs.map(c => `<tr>
+      <td><b>${esc(c.nome)}</b><br><span class="small muted">${esc(fmtPhone(c.telefone))}${c.interesse ? ' · ' + esc(c.interesse) : ''}</span>
+        ${c.ultimoOrcamento ? `<br><span class="small">Orçamento: ${esc(c.ultimoOrcamento.resumo)} · ${brl(c.ultimoOrcamento.total)}</span>` : ''}</td>
+      <td class="hide-sm small">${c.msgPendente ? '<span class="tag yellow">Aguardando envio</span>' : c.ultimaMensagemEm ? fmtDateTime(c.ultimaMensagemEm) : '<span class="muted">—</span>'}</td>
+      <td class="num"><button class="btn sm whats" data-msg="${c.id}">${ico('whats')} ${c.msgPendente ? 'Enviar' : 'Mensagem'}</button></td></tr>`).join('')
+    : `<tr><td colspan="3" class="empty">Nenhum contato com telefone ainda.</td></tr>`;
+  $$('[data-msg]', box).forEach(b => b.onclick = () => {
+    const c = Store.data.clientes[b.dataset.msg];
+    prepararMensagem({ clienteId: c.id, modelo: c.msgPendente ? 'livre' : (c.ultimoOrcamento ? 'retorno' : 'livre') });
+    if (c.msgPendente) { msgForm.texto = c.msgPendente; msgForm.editado = true; }
+    renderPage();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
 }
 
 /* =========================================================
