@@ -4,7 +4,7 @@
    Dados: Firebase Firestore (com cache offline) ou modo local
    ========================================================= */
 'use strict';
-const VERSAO = '1.1.0';
+const VERSAO = '1.1.1';
 
 /* ---------------- Utilidades ---------------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -250,7 +250,7 @@ function fbListen() {
 /* ---------------- Configurações da loja ---------------- */
 const CFG_PADRAO = {
   nome: 'Durma Bem', cnpj: '', endereco: '', cidade: 'Marília - SP', telefone: '', instagram: '',
-  vendedores: '', maxParcelas: 12, whatsAbrir: 'web',
+  vendedores: '', maxParcelas: 12, whatsAbrir: 'app',
   descParcelamento: 10, descAvista: 10, descEspecial: 5, limRoupa: 8, limColchonete: 10,
   msgWhats: 'Segue o resumo da sua compra.',
   rodapeWhats: 'Obrigado pela preferência! Bons sonhos.',
@@ -973,6 +973,12 @@ function urlWhats(num, texto) {
   if (cfg().whatsAbrir === 'app') return `whatsapp://send?phone=${num}&text=${t}`;
   return `https://web.whatsapp.com/send?phone=${num}&text=${t}`;
 }
+/* Abre a conversa: o aplicativo instalado (whatsapp://) abre direto, sem deixar aba em branco */
+function abrirWhats(url) {
+  const a = document.createElement('a'); a.href = url; a.rel = 'noopener';
+  if (!url.startsWith('whatsapp:')) a.target = isMobile ? '_blank' : 'whatsapp';
+  document.body.appendChild(a); a.click(); a.remove();
+}
 const vendasPendentes = () => list('vendas').filter(v => v.whatsStatus === 'pendente' && v.status !== 'cancelada');
 
 function modalWhats(id) {
@@ -1028,8 +1034,7 @@ function modalWhats(id) {
     const texto = $('#waTexto', m).value;
     if (!online()) { registrar('pendente'); closeModal(); toast('Guardado em “Aguardando WhatsApp”. Envie quando a internet voltar.', 'aviso'); return; }
     // link comum (funciona também em navegadores que bloqueiam pop-up)
-    const a = document.createElement('a'); a.href = urlWhats(num, texto); a.target = isMobile ? '_blank' : 'whatsapp'; a.rel = 'noopener';
-    document.body.appendChild(a); a.click(); a.remove();
+    abrirWhats(urlWhats(num, texto));
     gerarPDF(Store.data.vendas[id]).save(nomeArquivo(v));
     registrar('enviado');
     closeModal();
@@ -1584,10 +1589,10 @@ function registrarContato() {
   return save('clientes', patch);
 }
 
-function enviarMensagem(abrirWhats) {
+function enviarMensagem(comWhats) {
   const id = registrarContato(); if (!id) return;
   const c = Store.data.clientes[id];
-  if (!abrirWhats) { toast('Contato salvo em Clientes.', 'ok'); refreshMensagens(); return; }
+  if (!comWhats) { toast('Contato salvo em Clientes.', 'ok'); refreshMensagens(); return; }
   const texto = ($('#mTexto')?.value || '').trim();
   if (!texto) return toast('Escreva a mensagem.', 'erro');
   const agora = Date.now();
@@ -1600,8 +1605,7 @@ function enviarMensagem(abrirWhats) {
     prepararMensagem(); renderPage(); return;
   }
   save('clientes', { ...patch, ultimaMensagemEm: agora, msgPendente: '' });
-  const a = document.createElement('a'); a.href = urlWhats(waPhone(c.telefone), texto); a.target = isMobile ? '_blank' : 'whatsapp'; a.rel = 'noopener';
-  document.body.appendChild(a); a.click(); a.remove();
+  abrirWhats(urlWhats(waPhone(c.telefone), texto));
   toast('Contato salvo. Conversa aberta no WhatsApp.', 'ok');
   prepararMensagem(); renderPage();
 }
@@ -1859,7 +1863,8 @@ const CARGAS = [
   { id: 'carga_2026_11_30b', produtos: itensCarga2, conjuntos: conjuntosCarga2 },
   { id: 'carga_2026_11_30c', produtos: itensCarga2, conjuntos: conjuntosCarga2, ajuste: ajusteCarga3 },
   { id: 'carga_2026_11_30d', produtos: () => [], ajuste: ajusteCarga4 },
-  { id: 'carga_2026_12_01', produtos: itensCarga5, conjuntos: conjuntosCarga5 }
+  { id: 'carga_2026_12_01', produtos: itensCarga5, conjuntos: conjuntosCarga5 },
+  { id: 'carga_2026_12_03_whatsapp_app', produtos: () => [], ajuste: () => save('config', { id: 'loja', whatsAbrir: 'app' }) }
 ];
 const idCarga = x => 'c-' + norm(`${x.nome} ${x.medida.split(' ').filter(w => !/\d/.test(w)).join(' ')} ${x.cor}`).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 let cargaVerificada = false;
