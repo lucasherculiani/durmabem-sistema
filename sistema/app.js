@@ -4,7 +4,7 @@
    Dados: Firebase Firestore (com cache offline) ou modo local
    ========================================================= */
 'use strict';
-const VERSAO = '1.2.0';
+const VERSAO = '1.2.1';
 
 /* ---------------- Utilidades ---------------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -336,8 +336,7 @@ const PAGINAS = {
   vendas: { titulo: 'Vendas', icone: 'receipt', render: pgVendas, refresh: refreshVendas },
   estoque: { titulo: 'Estoque', icone: 'box', render: pgEstoque, refresh: refreshEstoque },
   clientes: { titulo: 'Clientes', icone: 'users', render: pgClientes, refresh: refreshClientes },
-  config: { titulo: 'Configurações', icone: 'cog', render: pgConfig, refresh: () => {} },
-  calculadora: { titulo: 'Calculadora', icone: 'calc', render: pgCalculadora, refresh: () => {} }
+  config: { titulo: 'Configurações', icone: 'cog', render: pgConfig, refresh: () => {} }
 };
 let paginaAtual = 'venda';
 function rota() {
@@ -359,7 +358,10 @@ function renderNav() {
   const pendMsg = list('clientes').filter(c => c.msgPendente).length;
   const badge = k => k === 'vendas' && pend ? pend : k === 'mensagens' && pendMsg ? pendMsg : 0;
   $('#nav').innerHTML = Object.entries(PAGINAS).map(([k, p]) =>
-    `<a href="#${k}" class="${k === paginaAtual ? 'on' : ''}">${ico(p.icone)}<span>${p.titulo}</span>${badge(k) ? `<span class="badge">${badge(k)}</span>` : ''}</a>`).join('');
+    `<a href="#${k}" class="${k === paginaAtual ? 'on' : ''}">${ico(p.icone)}<span>${p.titulo}</span>${badge(k) ? `<span class="badge">${badge(k)}</span>` : ''}</a>`).join('')
+    + `<a href="#" class="so-mobile" id="navCalc">${ico('calc')}<span>Calculadora</span></a>`;
+  $('#navCalc').onclick = e => { e.preventDefault(); const b = $('#calcBox'); b.classList.toggle('aberta'); ativarCalc(b.classList.contains('aberta')); };
+  montarCalc();
   $('#sideNome').textContent = cfg().nome;
   $('#sideFoot').textContent = `Versão ${VERSAO} · ${Store.mode === 'firebase' ? 'Nuvem' : 'Modo local'}`;
 }
@@ -1700,49 +1702,44 @@ function calcTecla(k) {
 function calcRender() {
   const d = $('#calcVisor'); if (!d) return;
   d.textContent = calcFmt(Calc.cur);
-  d.style.fontSize = Calc.cur.length > 13 ? '28px' : Calc.cur.length > 10 ? '34px' : '';
-  $('#calcConta').textContent = Calc.op ? `${calcFmt(calcStr(Calc.acc))} ${OPS[Calc.op]}` : '';
-  $('#calcFita').innerHTML = Calc.fita.length ? Calc.fita.map(l => `<li>${esc(l)}</li>`).join('') : '<li class="muted">As contas aparecem aqui.</li>';
+  d.style.fontSize = Calc.cur.length > 12 ? '17px' : Calc.cur.length > 9 ? '21px' : '';
+  $('#calcConta').textContent = Calc.op ? `${calcFmt(calcStr(Calc.acc))} ${OPS[Calc.op]}` : (Calc.fita[0] || '');
 }
-function pgCalculadora(el) {
+/* Calculadora fixa na barra roxa do menu. O teclado vai para ela depois de clicar nela. */
+let calcAtiva = false;
+function ativarCalc(on) { calcAtiva = on; $('#calcBox')?.classList.toggle('ativa', on); }
+function montarCalc() {
+  const box = $('#calcBox'); if (!box || box.dataset.ok) return;
+  box.dataset.ok = '1';
   const T = [
-    ['C', 'C', 'fn'], ['CE', 'CE', 'fn'], ['back', '⌫', 'fn'], ['/', '÷', 'op'],
+    ['C', 'C', 'fn'], ['back', '⌫', 'fn'], ['%', '%', 'op'], ['/', '÷', 'op'],
     ['7', '7'], ['8', '8'], ['9', '9'], ['*', '×', 'op'],
     ['4', '4'], ['5', '5'], ['6', '6'], ['-', '−', 'op'],
     ['1', '1'], ['2', '2'], ['3', '3'], ['+', '+', 'op'],
-    ['neg', '±', 'fn'], ['0', '0'], ['.', ',', ''], ['%', '%', 'op'],
-    ['=', '=', 'eq']
+    ['neg', '±', 'fn'], ['0', '0'], ['.', ',', ''], ['=', '=', 'eq']
   ];
-  el.innerHTML = `<div class="calc-wrap">
-    <section class="card calc">
-      <div class="calc-tela"><small id="calcConta"></small><div id="calcVisor">0</div></div>
-      <div class="calc-teclas">${T.map(([k, t, c = '']) => `<button type="button" class="ck ${c}" data-k="${k}">${t}</button>`).join('')}</div>
-      <button type="button" class="btn sm" id="calcCopiar" style="width:100%;margin-top:10px">Copiar resultado</button>
-    </section>
-    <section class="card">
-      <h3 style="margin-bottom:8px">Contas feitas</h3>
-      <ul class="calc-fita" id="calcFita"></ul>
-      <button type="button" class="btn sm" id="calcLimpaFita" style="margin-top:8px">Limpar contas</button>
-      <p class="small muted" style="margin-top:12px">Teclado: números, <b>+ − * /</b>, <b>%</b>, vírgula ou ponto, <b>Enter</b> para o resultado, <b>Backspace</b> apaga e <b>Esc</b> zera.<br>
-      Porcentagem igual à calculadora da loja: <b>2.698 − 10 %</b> dá 2.428,20 · <b>2.698 × 10 %</b> dá 269,80.</p>
-    </section></div>`;
-  $$('[data-k]', el).forEach(b => b.onclick = () => { calcTecla(b.dataset.k); b.blur(); });
-  $('#calcCopiar').onclick = async () => {
+  box.innerHTML = `<div class="calc-tit">${ico('calc')} Calculadora <span class="calc-dica">clique e use o teclado</span><button type="button" class="calc-fechar" data-calc-fechar title="Fechar">${ico('x')}</button></div>
+    <div class="calc-tela" id="calcTela" title="Clique para copiar o resultado"><small id="calcConta"></small><div id="calcVisor">0</div></div>
+    <div class="calc-teclas">${T.map(([k, t, c = '']) => `<button type="button" class="ck ${c}" data-k="${k}">${t}</button>`).join('')}</div>`;
+  $$('[data-k]', box).forEach(b => b.onclick = () => calcTecla(b.dataset.k));
+  $('#calcTela').onclick = async () => {
     const t = calcFmt(Calc.cur);
-    try { await navigator.clipboard.writeText(t); toast('Copiado: ' + t, 'ok'); } catch { toast('Não foi possível copiar.', 'erro'); }
+    try { await navigator.clipboard.writeText(t); toast('Copiado: ' + t, 'ok'); } catch { }
   };
-  $('#calcLimpaFita').onclick = () => { Calc.fita = []; calcRender(); };
+  $('[data-calc-fechar]', box).onclick = e => { e.stopPropagation(); box.classList.remove('aberta'); ativarCalc(false); };
   calcRender();
 }
+document.addEventListener('mousedown', e => ativarCalc(!!e.target.closest('#calcBox')), true);
+document.addEventListener('focusin', e => { if (!e.target.closest('#calcBox')) ativarCalc(false); });
 document.addEventListener('keydown', e => {
-  if (paginaAtual !== 'calculadora' || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.target.matches('input, textarea, select') || modais.length) return;
+  if (!calcAtiva || e.ctrlKey || e.metaKey || e.altKey || modais.length) return;
+  if (e.target.matches('input, textarea, select')) return;
   const mapa = { Enter: '=', '=': '=', Backspace: 'back', Delete: 'CE', Escape: 'C', ',': '.', '.': '.', '+': '+', '-': '-', '*': '*', x: '*', X: '*', '/': '/', '%': '%' };
   const k = /^\d$/.test(e.key) ? e.key : mapa[e.key];
   if (!k) return;
   e.preventDefault();
   calcTecla(k);
-  const b = $(`.ck[data-k="${CSS.escape(k)}"]`);
+  const b = $(`#calcBox .ck[data-k="${CSS.escape(k)}"]`);
   if (b) { b.classList.add('pressed'); setTimeout(() => b.classList.remove('pressed'), 120); }
 });
 
