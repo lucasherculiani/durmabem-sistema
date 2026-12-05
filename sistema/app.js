@@ -4,7 +4,7 @@
    Dados: Firebase Firestore (com cache offline) ou modo local
    ========================================================= */
 'use strict';
-const VERSAO = '1.1.1';
+const VERSAO = '1.2.0';
 
 /* ---------------- Utilidades ---------------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -59,6 +59,7 @@ const ICON = {
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
   up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  calc: '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 6h8M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 18.5h4"/>',
   msg: '<path d="M21 12a8 8 0 0 1-11.5 7.2L4 21l1.8-5.2A8 8 0 1 1 21 12z"/><path d="M8.5 10.5h7M8.5 13.5h4.5"/>'
 };
 const ico = n => `<svg viewBox="0 0 24 24">${ICON[n]}</svg>`;
@@ -335,7 +336,8 @@ const PAGINAS = {
   vendas: { titulo: 'Vendas', icone: 'receipt', render: pgVendas, refresh: refreshVendas },
   estoque: { titulo: 'Estoque', icone: 'box', render: pgEstoque, refresh: refreshEstoque },
   clientes: { titulo: 'Clientes', icone: 'users', render: pgClientes, refresh: refreshClientes },
-  config: { titulo: 'Configurações', icone: 'cog', render: pgConfig, refresh: () => {} }
+  config: { titulo: 'Configurações', icone: 'cog', render: pgConfig, refresh: () => {} },
+  calculadora: { titulo: 'Calculadora', icone: 'calc', render: pgCalculadora, refresh: () => {} }
 };
 let paginaAtual = 'venda';
 function rota() {
@@ -1631,6 +1633,118 @@ function refreshMensagens() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
 }
+
+/* =========================================================
+   TELA: CALCULADORA (clique ou teclado do computador)
+   ========================================================= */
+const Calc = { acc: null, op: null, cur: '0', novo: true, fita: [] };
+const OPS = { '+': '+', '-': '−', '*': '×', '/': '÷' };
+const r10 = n => Math.round(n * 1e10) / 1e10;
+const calcFmt = s => {
+  if (s === 'Erro') return s;
+  const neg = s.startsWith('-'); let [i, d] = s.replace('-', '').split('.');
+  i = (i || '0').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return (neg ? '-' : '') + i + (d !== undefined ? ',' + d : '');
+};
+const calcNum = () => parseFloat(Calc.cur) || 0;
+const calcStr = n => (!isFinite(n) ? 'Erro' : String(r10(n)));
+function calcAplica(a, op, b) {
+  switch (op) { case '+': return a + b; case '-': return a - b; case '*': return a * b; case '/': return b === 0 ? NaN : a / b; }
+  return b;
+}
+function calcTecla(k) {
+  if (Calc.cur === 'Erro' && k !== 'C') calcTecla('C');
+  if (/^\d$/.test(k)) {
+    if (Calc.novo) { Calc.cur = k; Calc.novo = false; }
+    else if (Calc.cur.replace(/[-.]/g, '').length < 15) Calc.cur = Calc.cur === '0' ? k : (Calc.cur === '-0' ? '-' + k : Calc.cur + k);
+  } else if (k === '.') {
+    if (Calc.novo) { Calc.cur = '0.'; Calc.novo = false; }
+    else if (!Calc.cur.includes('.')) Calc.cur += '.';
+  } else if (k === 'back') {
+    if (Calc.novo) return calcRender();
+    Calc.cur = Calc.cur.length > 1 && Calc.cur !== '-0' ? Calc.cur.slice(0, -1) : '0';
+    if (Calc.cur === '-') Calc.cur = '0';
+  } else if (k === 'C') {
+    Object.assign(Calc, { acc: null, op: null, cur: '0', novo: true });
+  } else if (k === 'CE') {
+    Calc.cur = '0'; Calc.novo = true;
+  } else if (k === 'neg') {
+    Calc.cur = Calc.cur.startsWith('-') ? Calc.cur.slice(1) : (Calc.cur === '0' ? '0' : '-' + Calc.cur);
+  } else if (OPS[k]) {
+    if (Calc.op && !Calc.novo) {
+      const res = calcAplica(Calc.acc, Calc.op, calcNum());
+      Calc.fita.unshift(`${calcFmt(calcStr(Calc.acc))} ${OPS[Calc.op]} ${calcFmt(Calc.cur)} = ${calcFmt(calcStr(res))}`);
+      Calc.cur = calcStr(res);
+    }
+    Calc.acc = calcNum(); Calc.op = k; Calc.novo = true;
+  } else if (k === '%') {
+    // como calculadora de balcão: 1000 − 10% = 900; 1000 + 10% = 1100; 1000 × 10% = 100
+    const b = calcNum(), a = Calc.acc;
+    let res, txt;
+    if (Calc.op === '+' || Calc.op === '-') { const parte = a * b / 100; res = calcAplica(a, Calc.op, parte); txt = `${calcFmt(calcStr(a))} ${OPS[Calc.op]} ${calcFmt(calcStr(b))}% (${calcFmt(calcStr(parte))})`; }
+    else if (Calc.op === '*') { res = a * b / 100; txt = `${calcFmt(calcStr(b))}% de ${calcFmt(calcStr(a))}`; }
+    else if (Calc.op === '/') { res = b === 0 ? NaN : a / (b / 100); txt = `${calcFmt(calcStr(a))} ÷ ${calcFmt(calcStr(b))}%`; }
+    else { res = b / 100; txt = `${calcFmt(calcStr(b))}%`; }
+    Calc.fita.unshift(`${txt} = ${calcFmt(calcStr(res))}`);
+    Object.assign(Calc, { cur: calcStr(res), acc: null, op: null, novo: true });
+  } else if (k === '=') {
+    if (Calc.op) {
+      const b = calcNum(), res = calcAplica(Calc.acc, Calc.op, b);
+      Calc.fita.unshift(`${calcFmt(calcStr(Calc.acc))} ${OPS[Calc.op]} ${calcFmt(calcStr(b))} = ${calcFmt(calcStr(res))}`);
+      Object.assign(Calc, { cur: calcStr(res), acc: null, op: null, novo: true });
+    }
+  }
+  Calc.fita = Calc.fita.slice(0, 30);
+  calcRender();
+}
+function calcRender() {
+  const d = $('#calcVisor'); if (!d) return;
+  d.textContent = calcFmt(Calc.cur);
+  d.style.fontSize = Calc.cur.length > 13 ? '28px' : Calc.cur.length > 10 ? '34px' : '';
+  $('#calcConta').textContent = Calc.op ? `${calcFmt(calcStr(Calc.acc))} ${OPS[Calc.op]}` : '';
+  $('#calcFita').innerHTML = Calc.fita.length ? Calc.fita.map(l => `<li>${esc(l)}</li>`).join('') : '<li class="muted">As contas aparecem aqui.</li>';
+}
+function pgCalculadora(el) {
+  const T = [
+    ['C', 'C', 'fn'], ['CE', 'CE', 'fn'], ['back', '⌫', 'fn'], ['/', '÷', 'op'],
+    ['7', '7'], ['8', '8'], ['9', '9'], ['*', '×', 'op'],
+    ['4', '4'], ['5', '5'], ['6', '6'], ['-', '−', 'op'],
+    ['1', '1'], ['2', '2'], ['3', '3'], ['+', '+', 'op'],
+    ['neg', '±', 'fn'], ['0', '0'], ['.', ',', ''], ['%', '%', 'op'],
+    ['=', '=', 'eq']
+  ];
+  el.innerHTML = `<div class="calc-wrap">
+    <section class="card calc">
+      <div class="calc-tela"><small id="calcConta"></small><div id="calcVisor">0</div></div>
+      <div class="calc-teclas">${T.map(([k, t, c = '']) => `<button type="button" class="ck ${c}" data-k="${k}">${t}</button>`).join('')}</div>
+      <button type="button" class="btn sm" id="calcCopiar" style="width:100%;margin-top:10px">Copiar resultado</button>
+    </section>
+    <section class="card">
+      <h3 style="margin-bottom:8px">Contas feitas</h3>
+      <ul class="calc-fita" id="calcFita"></ul>
+      <button type="button" class="btn sm" id="calcLimpaFita" style="margin-top:8px">Limpar contas</button>
+      <p class="small muted" style="margin-top:12px">Teclado: números, <b>+ − * /</b>, <b>%</b>, vírgula ou ponto, <b>Enter</b> para o resultado, <b>Backspace</b> apaga e <b>Esc</b> zera.<br>
+      Porcentagem igual à calculadora da loja: <b>2.698 − 10 %</b> dá 2.428,20 · <b>2.698 × 10 %</b> dá 269,80.</p>
+    </section></div>`;
+  $$('[data-k]', el).forEach(b => b.onclick = () => { calcTecla(b.dataset.k); b.blur(); });
+  $('#calcCopiar').onclick = async () => {
+    const t = calcFmt(Calc.cur);
+    try { await navigator.clipboard.writeText(t); toast('Copiado: ' + t, 'ok'); } catch { toast('Não foi possível copiar.', 'erro'); }
+  };
+  $('#calcLimpaFita').onclick = () => { Calc.fita = []; calcRender(); };
+  calcRender();
+}
+document.addEventListener('keydown', e => {
+  if (paginaAtual !== 'calculadora' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.matches('input, textarea, select') || modais.length) return;
+  const mapa = { Enter: '=', '=': '=', Backspace: 'back', Delete: 'CE', Escape: 'C', ',': '.', '.': '.', '+': '+', '-': '-', '*': '*', x: '*', X: '*', '/': '/', '%': '%' };
+  const k = /^\d$/.test(e.key) ? e.key : mapa[e.key];
+  if (!k) return;
+  e.preventDefault();
+  calcTecla(k);
+  const b = $(`.ck[data-k="${CSS.escape(k)}"]`);
+  if (b) { b.classList.add('pressed'); setTimeout(() => b.classList.remove('pressed'), 120); }
+});
 
 /* =========================================================
    TELA: CONFIGURAÇÕES
