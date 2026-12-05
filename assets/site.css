@@ -75,6 +75,33 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 .card .mais{font-weight:600;font-size:14px;color:var(--whats-esc);text-decoration:none;display:inline-flex;gap:6px;align-items:center;margin-top:6px}
 .card .mais svg{width:18px;height:18px}
 
+/* ---------- Catálogo de colchões ---------- */
+.prods{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:20px;align-items:start}
+.prod{background:#fff;border:1px solid var(--borda);border-radius:22px;overflow:hidden;display:flex;flex-direction:column;transition:box-shadow .2s,border-color .2s}
+.prod:hover{border-color:#CFC6F2;box-shadow:0 14px 34px rgba(47,30,85,.10)}
+.prod-img{background:#fff;aspect-ratio:16/10;display:flex;align-items:center;justify-content:center;padding:12px;border-bottom:1px solid var(--borda)}
+.prod-img img{width:100%;height:100%;object-fit:contain}
+.prod-corpo{padding:20px 20px 22px;display:flex;flex-direction:column;gap:10px}
+.prod-tags{display:flex;gap:8px;flex-wrap:wrap;font-size:12.5px;font-weight:600}
+.prod-tags span{background:var(--ceu);color:var(--azul-esc);padding:3px 10px;border-radius:99px}
+.prod-tags .marca-tag{background:var(--roxo);color:#fff}
+.prod h3{font-size:20px;line-height:1.2;color:var(--roxo)}
+.prod p{color:var(--cinza);font-size:14.5px}
+.prod .chips{list-style:none;display:flex;flex-wrap:wrap;gap:6px}
+.prod .chips li{font-size:13px;font-weight:600;color:var(--roxo);background:var(--fundo);border:1px solid var(--borda);padding:4px 10px;border-radius:10px}
+.prod details{border:1px solid var(--borda);border-radius:14px;background:var(--fundo)}
+.prod summary{list-style:none;cursor:pointer;padding:12px 14px;font-weight:600;font-size:14.5px;color:var(--roxo);display:flex;align-items:center;justify-content:space-between}
+.prod summary::-webkit-details-marker{display:none}
+.prod summary svg{width:18px;height:18px;transition:transform .2s}
+.prod details[open] summary svg{transform:rotate(180deg)}
+.prod dl{padding:0 14px 14px;display:grid;grid-template-columns:1fr;gap:2px;font-size:14px}
+.prod dt{font-weight:600;color:var(--roxo)}
+.prod dd{color:var(--cinza);margin-bottom:8px}
+.prod-whats{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:4px}
+.prod-whats span{width:100%;font-size:13px;color:var(--cinza);font-weight:500}
+.prod-whats .btn{flex:1;min-height:46px;padding:10px 14px;font-size:15px;justify-content:center}
+.prod-whats .btn svg{width:20px;height:20px}
+
 .natal{background:linear-gradient(135deg,var(--roxo) 0%,#4A3590 100%);color:#fff;border-radius:28px;padding:clamp(28px,4vw,48px);display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px;align-items:center;position:relative;overflow:hidden}
 .natal h2{color:#fff;font-size:clamp(24px,3vw,36px);line-height:1.15;margin-bottom:10px;text-wrap:balance}
 .natal h2 em{font-style:normal;color:var(--amarelo)}
@@ -141,6 +168,7 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
   .natal,.local{grid-template-columns:1fr}
 }
 @media (max-width:600px){
+  .prods{grid-template-columns:1fr}
   .topo .btn span{display:none}
   .pessoa{flex-wrap:wrap}.pessoa .btn{margin-left:0;width:100%}
   .hero .acoes .btn{width:100%}

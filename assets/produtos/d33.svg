@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" role="img" aria-label="Ilustração de colchão de espuma D33">
+<rect width="800" height="520" fill="#F7F5FC"/>
+<ellipse cx="400" cy="430" rx="300" ry="30" fill="#2F1E55" opacity=".10"/>
+<path d="M120 250 L470 170 L690 230 L340 320 Z" fill="#FFFFFF" stroke="#CFC6F2" stroke-width="3"/>
+<path d="M120 250 L340 320 L340 410 L120 340 Z" fill="#1E9BE0"/>
+<path d="M340 320 L690 230 L690 320 L340 410 Z" fill="#1E9BE0" opacity=".82"/>
+<path d="M120 268 L340 338 M340 338 L690 248" stroke="#FFFFFF" stroke-width="5" opacity=".7"/>
+<path d="M120 322 L340 392 M340 392 L690 302" stroke="#FFFFFF" stroke-width="5" opacity=".7"/>
+<g fill="#CFC6F2" opacity=".9">
+<circle cx="250" cy="250" r="6"/><circle cx="330" cy="232" r="6"/><circle cx="410" cy="214" r="6"/><circle cx="490" cy="196" r="6"/>
+<circle cx="300" cy="270" r="6"/><circle cx="380" cy="252" r="6"/><circle cx="460" cy="234" r="6"/><circle cx="540" cy="216" r="6"/>
+<circle cx="350" cy="290" r="6"/><circle cx="430" cy="272" r="6"/><circle cx="510" cy="254" r="6"/><circle cx="590" cy="236" r="6"/></g>
+<rect x="470" y="300" width="150" height="58" rx="12" transform="rotate(-14 545 329)" fill="#2F1E55"/>
+<text x="545" y="342" transform="rotate(-14 545 329)" font-family="Poppins,Arial,sans-serif" font-size="34" font-weight="700" fill="#F6D84B" text-anchor="middle">D33</text>
+<text x="400" y="490" font-family="Poppins,Arial,sans-serif" font-size="20" fill="#8E84B8" text-anchor="middle">Imagem ilustrativa</text>
+</svg>
