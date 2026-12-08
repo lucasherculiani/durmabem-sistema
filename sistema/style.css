@@ -119,6 +119,8 @@ textarea.in{resize:vertical;min-height:64px}
 .ck.fn{color:#d9d2f0;font-size:14px} .ck.op{background:var(--azul);color:#fff} .ck.op:hover{background:var(--azul-esc)}
 .ck.eq{background:var(--amarelo,#F6D84B);color:var(--roxo)}
 .so-mobile{display:none!important}
+.pg-linha{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) auto;gap:6px;margin-bottom:8px;align-items:center}
+.pg-linha .pg-parc{grid-column:1/3}
 .msg-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;align-items:start}
 .msg-grid textarea{font-family:inherit;line-height:1.45}
 .pdv{display:grid;grid-template-columns:1fr 410px;gap:16px;align-items:start}

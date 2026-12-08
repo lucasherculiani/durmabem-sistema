@@ -4,7 +4,7 @@
    Dados: Firebase Firestore (com cache offline) ou modo local
    ========================================================= */
 'use strict';
-const VERSAO = '1.2.1';
+const VERSAO = '1.3.0';
 
 /* ---------------- Utilidades ---------------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -403,7 +403,7 @@ window.addEventListener('storage', e => { if (e.key === LS_KEY && Store.mode ===
    ========================================================= */
 const novaVendaDraft = () => ({
   clienteId: null, itens: [], cadeia: [], descontoTipo: 'valor', desconto: 0, frete: 0,
-  pagamento: 'Pix', parcelas: 1, entregaTipo: 'retirada', entregaData: '', entregaEndereco: '',
+  pagamento: 'Pix', parcelas: 1, pagamentos: [], pagUltimoManual: false, entregaTipo: 'retirada', entregaData: '', entregaEndereco: '',
   vendedor: localStorage.getItem('db_vendedor') || '', obs: ''
 });
 let venda = (() => { try { return JSON.parse(localStorage.getItem('db_rascunho')) || novaVendaDraft(); } catch { return novaVendaDraft(); } })();
@@ -454,10 +454,7 @@ function pgVenda(el) {
           </div></label>
         <label class="f">Frete / montagem<input class="in" id="vFrete" inputmode="decimal" value="${venda.frete ? money(venda.frete) : ''}" placeholder="0,00"></label>
       </div>
-      <div class="sec grid2">
-        <label class="f">Forma de pagamento<select class="in" id="vPag">${PAGAMENTOS.map(p => `<option ${p === venda.pagamento ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
-        <label class="f" id="wrapParc">Parcelas<select class="in" id="vParc"></select></label>
-      </div>
+      <div class="sec" id="pagBox"></div>
       <div class="sec">
         <div class="seg" id="entTipo" style="margin-bottom:8px"><button data-t="retirada">Retirada na loja</button><button data-t="entrega">Entrega</button></div>
         <div id="wrapEnt" class="grid2">
@@ -484,8 +481,6 @@ function pgVenda(el) {
   const up = () => { salvarRascunho(); renderTotais(); };
   $('#vDesc').oninput = e => { venda.desconto = parseMoney(e.target.value); up(); };
   $('#vFrete').oninput = e => { venda.frete = parseMoney(e.target.value); up(); };
-  $('#vPag').onchange = e => { venda.pagamento = e.target.value; if (!PARCELAVEL.includes(venda.pagamento)) venda.parcelas = 1; renderParcelas(); up(); };
-  $('#vParc').onchange = e => { venda.parcelas = +e.target.value; up(); };
   $('#vEntData').onchange = e => { venda.entregaData = e.target.value; salvarRascunho(); };
   $('#vEntEnd').oninput = e => { venda.entregaEndereco = e.target.value; salvarRascunho(); };
   $('#vVend').onchange = e => { venda.vendedor = e.target.value; salvarRascunho(); };
@@ -501,7 +496,7 @@ function pgVenda(el) {
   $('#btnOrcamento').onclick = () => { if (!venda.itens.length) return toast('Adicione os produtos do orçamento primeiro.', 'erro'); location.hash = 'mensagens?orc=1'; };
   $('#btnLimpar').onclick = async () => { if (await confirmar('Limpar pedido', 'Remover cliente e itens deste pedido?', { ok: 'Limpar', perigo: true })) { venda = novaVendaDraft(); salvarRascunho(); renderPage(); } };
 
-  renderSegs(); renderParcelas(); renderCadeia(); refreshVenda();
+  renderSegs(); renderPagamento(); renderCadeia(); refreshVenda();
 }
 function renderCadeia() {
   const box = $('#vCadeia'); if (!box) return;
@@ -524,12 +519,88 @@ function renderSegs() {
   $$('#entTipo button').forEach(b => b.classList.toggle('on', b.dataset.t === venda.entregaTipo));
   $('#wrapEnt').classList.toggle('hidden', venda.entregaTipo !== 'entrega');
 }
-function renderParcelas() {
-  const t = calcTotais(venda).total, max = +cfg().maxParcelas || 12;
-  const pode = PARCELAVEL.includes(venda.pagamento);
-  $('#wrapParc').classList.toggle('hidden', !pode);
-  $('#vParc').innerHTML = Array.from({ length: max }, (_, i) => i + 1)
-    .map(n => `<option value="${n}" ${n === venda.parcelas ? 'selected' : ''}>${n}x ${t ? 'de ' + brl(t / n) : ''}</option>`).join('');
+/* ---------- Pagamento: uma forma ou dividido em várias ---------- */
+const r2 = n => Math.round(n * 100) / 100;
+const pagDividido = v => (v.pagamentos || []).length > 1;
+const somaPag = (rows, exceto = -1) => r2(rows.reduce((a, p, i) => i === exceto ? a : a + (Number(p.valor) || 0), 0));
+const optsParc = (n, valor) => Array.from({ length: +cfg().maxParcelas || 12 }, (_, i) => i + 1)
+  .map(k => `<option value="${k}" ${k === n ? 'selected' : ''}>${k}x ${valor ? 'de ' + brl(valor / k) : ''}</option>`).join('');
+const optsForma = sel => PAGAMENTOS.map(p => `<option ${p === sel ? 'selected' : ''}>${p}</option>`).join('');
+function ajustaUltimo(total) {
+  const rows = venda.pagamentos; if (!pagDividido(venda) || venda.pagUltimoManual) return;
+  const k = rows.length - 1;
+  rows[k].valor = Math.max(0, r2(total - somaPag(rows, k)));
+}
+function statusPag() {
+  const el = $('#pagStatus'); if (!el || !pagDividido(venda)) return;
+  const total = calcTotais(venda).total, soma = somaPag(venda.pagamentos), dif = r2(total - soma);
+  el.className = 'note small ' + (Math.abs(dif) < 0.01 ? 'blue' : '');
+  el.innerHTML = Math.abs(dif) < 0.01 ? `Soma das formas: <b>${brl(soma)}</b> ✓ bate com o total`
+    : dif > 0 ? `Faltam <b>${brl(dif)}</b> para fechar o total de ${brl(total)}`
+    : `A soma passou <b>${brl(-dif)}</b> do total de ${brl(total)}`;
+  $$('#pagBox .pg-linha').forEach((ln, i) => {
+    const r = venda.pagamentos[i], inp = $('.pg-valor', ln), sel = $('.pg-parc', ln);
+    if (inp && document.activeElement !== inp) inp.value = r.valor ? money(r.valor) : '';
+    if (sel) $$('option', sel).forEach(o => o.textContent = `${o.value}x ${r.valor ? 'de ' + brl(r.valor / o.value) : ''}`);
+  });
+}
+function renderPagamento() {
+  const box = $('#pagBox'); if (!box) return;
+  const total = calcTotais(venda).total;
+  const up = () => { salvarRascunho(); renderTotais(); };
+  if (!pagDividido(venda)) {
+    venda.pagamentos = [];
+    box.innerHTML = `<div class="grid2">
+        <label class="f">Forma de pagamento<select class="in" id="vPag">${optsForma(venda.pagamento)}</select></label>
+        <label class="f ${PARCELAVEL.includes(venda.pagamento) ? '' : 'hidden'}" id="wrapParc">Parcelas<select class="in" id="vParc">${optsParc(venda.parcelas, total)}</select></label>
+      </div>
+      <button type="button" class="btn sm" id="pagDividir" style="margin-top:8px">${ico('plus')} Dividir em mais de uma forma</button>`;
+    $('#vPag').onchange = e => { venda.pagamento = e.target.value; if (!PARCELAVEL.includes(venda.pagamento)) venda.parcelas = 1; renderPagamento(); up(); };
+    $('#vParc').onchange = e => { venda.parcelas = +e.target.value; up(); };
+    $('#pagDividir').onclick = () => {
+      const outra = venda.pagamento === 'Cartão de débito' ? 'Cartão de crédito' : 'Cartão de débito';
+      venda.pagamentos = [{ forma: venda.pagamento, valor: total, parcelas: venda.parcelas || 1 }, { forma: outra, valor: 0, parcelas: 1 }];
+      venda.pagUltimoManual = false; renderPagamento(); up();
+      $('#pagBox .pg-valor')?.select();
+    };
+    return;
+  }
+  const rows = venda.pagamentos;
+  box.innerHTML = `<div class="f" style="margin-bottom:6px">Pagamento dividido</div>
+    ${rows.map((r, i) => `<div class="pg-linha" data-i="${i}">
+      <select class="in pg-forma">${optsForma(r.forma)}</select>
+      <input class="in pg-valor" inputmode="decimal" placeholder="0,00" value="${r.valor ? money(r.valor) : ''}">
+      <button type="button" class="btn sm pg-del" title="Remover esta forma">${ico('x')}</button>
+      ${PARCELAVEL.includes(r.forma) ? `<select class="in pg-parc">${optsParc(r.parcelas || 1, r.valor)}</select>` : ''}
+    </div>`).join('')}
+    <div class="row" style="justify-content:space-between;margin-top:8px;gap:8px;flex-wrap:wrap">
+      <button type="button" class="btn sm" id="pagAdd">${ico('plus')} Adicionar forma</button>
+      <button type="button" class="btn sm" id="pagUnica">Voltar para uma forma só</button>
+    </div>
+    <p id="pagStatus" class="note small" style="margin-top:8px"></p>`;
+  $$('#pagBox .pg-linha').forEach(ln => {
+    const i = +ln.dataset.i, r = rows[i];
+    $('.pg-forma', ln).onchange = e => { r.forma = e.target.value; if (!PARCELAVEL.includes(r.forma)) r.parcelas = 1; renderPagamento(); up(); };
+    if ($('.pg-parc', ln)) $('.pg-parc', ln).onchange = e => { r.parcelas = +e.target.value; up(); };
+    $('.pg-valor', ln).oninput = e => {
+      r.valor = parseMoney(e.target.value);
+      if (i === rows.length - 1) venda.pagUltimoManual = true; else ajustaUltimo(calcTotais(venda).total);
+      salvarRascunho(); statusPag(); renderTotais();
+    };
+    $('.pg-valor', ln).onblur = () => statusPag();
+    $('.pg-del', ln).onclick = () => {
+      rows.splice(i, 1);
+      if (rows.length === 1) { venda.pagamento = rows[0].forma; venda.parcelas = rows[0].parcelas || 1; venda.pagamentos = []; }
+      else { venda.pagUltimoManual = false; ajustaUltimo(calcTotais(venda).total); }
+      renderPagamento(); up();
+    };
+  });
+  $('#pagAdd').onclick = () => {
+    rows.push({ forma: 'Pix', valor: Math.max(0, r2(calcTotais(venda).total - somaPag(rows))), parcelas: 1 });
+    venda.pagUltimoManual = false; renderPagamento(); up();
+  };
+  $('#pagUnica').onclick = () => { venda.pagamento = rows[0].forma; venda.parcelas = rows[0].parcelas || 1; venda.pagamentos = []; renderPagamento(); up(); };
+  statusPag();
 }
 function refreshVenda() {
   if (!$('#pdvGrid')) return;
@@ -700,10 +771,12 @@ function renderTotais() {
     ${t.descontoExtra ? `<div><span>Desconto extra</span><span>− ${brl(t.descontoExtra)}</span></div>` : ''}
     ${venda.frete ? `<div><span>Frete / montagem</span><span>${brl(venda.frete)}</span></div>` : ''}
     <div class="tot"><span>Total</span><span>${brl(t.total)}</span></div>
-    ${venda.parcelas > 1 ? `<div class="small muted"><span>${venda.parcelas}x de</span><span>${brl(t.total / venda.parcelas)}</span></div>` : ''}`;
+    ${pagDividido(venda) ? (ajustaUltimo(t.total), venda.pagamentos.map(p => `<div class="small muted"><span>${esc(p.forma)}${p.parcelas > 1 ? ` (${p.parcelas}x de ${brl(p.valor / p.parcelas)})` : ''}</span><span>${brl(p.valor)}</span></div>`).join(''))
+      : venda.parcelas > 1 ? `<div class="small muted"><span>${venda.parcelas}x de</span><span>${brl(t.total / venda.parcelas)}</span></div>` : ''}`;
   // atualiza valores das parcelas sem perder a seleção
   const sel = $('#vParc');
   if (sel) $$('option', sel).forEach(o => o.textContent = `${o.value}x ${t.total ? 'de ' + brl(t.total / o.value) : ''}`);
+  statusPag();
 }
 const enderecoCliente = c => c ? [c.endereco, c.bairro, c.cidade].filter(Boolean).join(', ') : '';
 
@@ -753,8 +826,18 @@ function finalizarVenda() {
   if (!cli) return toast('Selecione ou cadastre o cliente.', 'erro');
   if (!venda.itens.length) return toast('Adicione pelo menos um produto.', 'erro');
   if (venda.entregaTipo === 'entrega' && !venda.entregaEndereco.trim()) return toast('Informe o endereço de entrega.', 'erro');
-  finalizando = true;
   const t = calcTotais(venda), agora = Date.now();
+  const div = pagDividido(venda);
+  if (div) {
+    const rows = venda.pagamentos.filter(p => (Number(p.valor) || 0) > 0);
+    const soma = somaPag(rows);
+    if (rows.length < 2) return toast('No pagamento dividido, informe o valor de pelo menos duas formas, ou volte para uma forma só.', 'erro');
+    if (Math.abs(soma - t.total) >= 0.01) return toast(`A soma das formas de pagamento (${brlTexto(soma)}) não bate com o total (${brlTexto(t.total)}).`, 'erro');
+  }
+  finalizando = true;
+  const pagamentos = div
+    ? venda.pagamentos.filter(p => (Number(p.valor) || 0) > 0).map(p => ({ forma: p.forma, valor: r2(p.valor), parcelas: PARCELAVEL.includes(p.forma) ? (p.parcelas || 1) : 1 }))
+    : [{ forma: venda.pagamento, valor: t.total, parcelas: PARCELAVEL.includes(venda.pagamento) ? venda.parcelas : 1 }];
   const doc = {
     numero: numeroVenda(agora), criadoEm: agora,
     cliente: { id: cli.id, nome: cli.nome, telefone: cli.telefone || '', cpf: cli.cpf || '', endereco: cli.endereco || '', bairro: cli.bairro || '', cidade: cli.cidade || '' },
@@ -762,7 +845,7 @@ function finalizarVenda() {
     subtotal: t.subtotal, desconto: t.descontoValor, descontoCadeia: t.valorCadeia, descontoExtra: t.descontoExtra,
     cadeia: t.sel.map(d => ({ nome: d.nome, pct: d.pct })), cadeiaTxt: t.cadeiaTxt, pctCadeia: Math.round(t.pctCadeia * 10000) / 100,
     frete: venda.frete || 0, total: t.total,
-    pagamento: venda.pagamento, parcelas: PARCELAVEL.includes(venda.pagamento) ? venda.parcelas : 1,
+    pagamento: pagamentos.map(p => p.forma).join(' + '), parcelas: pagamentos.length > 1 ? 1 : pagamentos[0].parcelas, pagamentos,
     entrega: { tipo: venda.entregaTipo, data: venda.entregaTipo === 'entrega' ? venda.entregaData : '', endereco: venda.entregaTipo === 'entrega' ? venda.entregaEndereco : '' },
     vendedor: venda.vendedor || '', obs: venda.obs || '',
     status: 'finalizada', whatsStatus: 'nao_enviado', whatsNumero: ''
@@ -811,7 +894,9 @@ const linhasDesconto = v => {
   if (v.descontoExtra) L.push(['Desconto extra', v.descontoExtra]);
   return L;
 };
-const pagTextoBase = v => v.parcelas > 1 ? `${v.pagamento} · ${v.parcelas}x de ${brl(v.total / v.parcelas)}` : v.pagamento;
+const pagTextoBase = v => (v.pagamentos && v.pagamentos.length > 1)
+  ? v.pagamentos.map(p => `${p.forma} ${brl(p.valor)}${p.parcelas > 1 ? ` (${p.parcelas}x de ${brl(p.valor / p.parcelas)})` : ''}`).join(' + ')
+  : (v.parcelas > 1 ? `${v.pagamento} · ${v.parcelas}x de ${brl(v.total / v.parcelas)}` : v.pagamento);
 const pagTexto = pagTextoBase;
 const nomeArquivo = v => `Pedido-${v.numero}-${norm(v.cliente.nome).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.pdf`;
 
@@ -1484,8 +1569,7 @@ function textoOrcamento(nome) {
   if (t.descontoExtra) L.push(`Desconto extra: - ${brl(t.descontoExtra)}`);
   if (venda.frete) L.push(`Frete/montagem: ${brl(venda.frete)}`);
   L.push(`*Total: ${brl(t.total)}*`);
-  const parc = PARCELAVEL.includes(venda.pagamento) && venda.parcelas > 1;
-  L.push(`Pagamento: ${venda.pagamento}${parc ? ` · ${venda.parcelas}x de ${brl(t.total / venda.parcelas)}` : ''}`);
+  L.push(`Pagamento: ${pagTextoBase({ pagamento: venda.pagamento, parcelas: PARCELAVEL.includes(venda.pagamento) ? venda.parcelas : 1, pagamentos: pagDividido(venda) ? venda.pagamentos : [], total: t.total })}`);
   if (venda.obs) L.push(`Obs.: ${venda.obs}`);
   L.push('');
   L.push('Valores sujeitos à disponibilidade de estoque.');
